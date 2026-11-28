@@ -277,8 +277,35 @@ function sidebar() {
     media.length ? h("div", { class: "section" }, "Media Types") : null,
     media.map(([k, label, c]) => item(baseHash(["m", k]), label, c, scope.media === k)),
     lib.albums.length ? h("div", { class: "section" }, "Albums") : null,
-    lib.albums.map((al, i) => item(baseHash(["a", i]), al.title, al.uuids.length, scope.album === i,
-      al.cover)));
+    albumTree(item));
+}
+
+// Albums as Photos arranges them: folders (which can hold folders) open and close, with their
+// albums inside. Each album keeps its index in lib.albums, which its link uses.
+function albumTree(item) {
+  const root = { folders: new Map(), albums: [] };
+  lib.albums.forEach((al, i) => {
+    let node = root;
+    for (const name of (al.folder || "").split(" / ").filter(Boolean)) {
+      if (!node.folders.has(name)) node.folders.set(name, { folders: new Map(), albums: [] });
+      node = node.folders.get(name);
+    }
+    node.albums.push([al, i]);
+  });
+  const holdsActive = node => node.albums.some(([, i]) => scope.album === i) ||
+    [...node.folders.values()].some(holdsActive);
+  const render = node => [
+    ...[...node.folders].map(([name, sub]) => {
+      const folder = h("details", { class: "folder" },
+        h("summary", { class: "nav" }, h("span", { class: "folder-icon" }, "▸"), h("span", {}, name)),
+        h("div", { class: "folder-items" }, render(sub)));
+      if (holdsActive(sub) || store(`folder:${name}`) === "open") folder.setAttribute("open", "");
+      folder.addEventListener("toggle", () => store(`folder:${name}`, folder.open ? "open" : "closed"));
+      return folder;
+    }),
+    ...node.albums.map(([al, i]) => item(baseHash(["a", i]), al.title, al.uuids.length, scope.album === i, al.cover)),
+  ];
+  return render(root);
 }
 
 // ---------------------------------------------------------------- people

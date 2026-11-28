@@ -28,7 +28,9 @@ LIBRARY = {
         a("U6", "2023-08-02T12:00:00+01:00"),
         a("H1", "2023-08-03T12:00:00+01:00", hd=True, f=True, p=[0]),
     ],
-    "albums": [{"title": "Trip", "uuids": ["U1", "U2", "H1"]}],
+    "albums": [{"title": "Trip", "uuids": ["U1", "U2", "H1"]},
+               {"title": "Rome", "uuids": ["U3"], "folder": "Travel / 2024"},
+               {"title": "Paris", "uuids": ["U4"], "folder": "Travel"}],
     "people": [{"name": "Ana", "face": {"u": "U1", "x": 0.5, "y": 0.4, "s": 0.1}, "count": 2},
                {"name": "Nobody", "face": None, "count": 0}],
 }

@@ -22,6 +22,8 @@ enum DebugLaunch {
     static var tab: String? { env["PS_TAB"] }
     /// Opens the Hidden album from Albums.
     static var hidden: Bool { env["PS_HIDDEN"] != nil }
+    /// Opens this album folder from Albums.
+    static var folder: String? { env["PS_FOLDER"] }
     /// years | months | all
     static var zoom: String? { env["PS_ZOOM"] }
     /// A pinch to apply to the grid: "scale,x,y" (x, y from 0 to 1 across the screen).
@@ -42,6 +44,7 @@ enum DebugLaunch {
     static let openLibrary = false
     static let tab: String? = nil
     static let hidden = false
+    static let folder: String? = nil
     static let zoom: String? = nil
     static let pinch: (scale: CGFloat, x: CGFloat, y: CGFloat)? = nil
     static let pollSeconds: Double? = nil

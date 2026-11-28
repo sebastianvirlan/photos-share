@@ -155,8 +155,7 @@ def create_app(col: Collection, video_mode: str, downloads: bool = False,
             "id": lib.id, "name": lib.name, "state": "ready", "rev": lib.rev,
             "available": lib.available, "downloads": downloads,
             "assets": [_asset_json(a) for a in lib.assets],
-            "albums": [{"title": al["title"], "uuids": al["uuids"], "cover": _album_cover(lib, al)}
-                       for al in lib.albums],
+            "albums": [_album_json(lib, al) for al in lib.albums],
             "people": _people_json(lib),
         }
 
@@ -245,6 +244,13 @@ def create_app(col: Collection, video_mode: str, downloads: bool = False,
         return FileResponse(path, filename=name)
 
     return app
+
+
+def _album_json(lib: Library, album: dict) -> dict:
+    out = {"title": album["title"], "uuids": album["uuids"], "cover": _album_cover(lib, album)}
+    if album.get("folder"):
+        out["folder"] = album["folder"]     # the folders it's in, in Photos: "Trips / 2024"
+    return out
 
 
 def _album_cover(lib: Library, album: dict) -> str | None:

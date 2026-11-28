@@ -112,6 +112,13 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .nav:hover { background: var(--line); }
 .nav.active { background: var(--accent); color: #fff; }
 .nav.active .count { color: rgba(255, 255, 255, .8); }
+/* Album folders, as in Photos' sidebar: a row that opens to show what's inside, indented. */
+.folder > summary { list-style: none; cursor: pointer; }
+.folder > summary::-webkit-details-marker { display: none; }
+.folder-icon { flex: none; width: 30px; text-align: center; color: var(--muted); font-size: 12px;
+               transition: transform .15s; }
+.folder[open] > summary .folder-icon { transform: rotate(90deg); }
+.folder-items { padding-left: 14px; }
 .main { flex: 1; min-width: 0; }
 .menu { display: none; font-size: 20px; padding: 0 4px; }
 .scrim { display: none; }
