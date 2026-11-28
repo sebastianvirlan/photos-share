@@ -21,8 +21,8 @@ const go = async h => { location.hash = h; await tick(); };
     }
     check("sidebar hides empty media types", !side.includes("Panoramas"), side);
     const folders = root.all().filter(e => e.tagName === "details");
-    check("album folders nest", folders.length === 2 && folders[0].text().startsWith("▸Travel") &&
-      folders[0].text().includes("▸2024Rome") && folders[0].text().includes("Paris"),
+    check("album folders nest", folders.length === 2 && folders[0].text().startsWith("›Travel") &&
+      folders[0].text().includes("›2024Rome") && folders[0].text().includes("Paris"),
       folders.map(f => f.text()).join(" | "));
     check("albums outside folders stay at the top level",
       !folders.some(f => f.text().includes("Trip")), side);

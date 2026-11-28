@@ -297,7 +297,7 @@ function albumTree(item) {
   const render = node => [
     ...[...node.folders].map(([name, sub]) => {
       const folder = h("details", { class: "folder" },
-        h("summary", { class: "nav" }, h("span", { class: "folder-icon" }, "▸"), h("span", {}, name)),
+        h("summary", { class: "nav" }, h("i", { class: "folder-icon" }, "›"), h("span", {}, name)),
         h("div", { class: "folder-items" }, render(sub)));
       if (holdsActive(sub) || store(`folder:${name}`) === "open") folder.setAttribute("open", "");
       folder.addEventListener("toggle", () => store(`folder:${name}`, folder.open ? "open" : "closed"));
