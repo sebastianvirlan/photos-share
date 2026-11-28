@@ -81,7 +81,14 @@ struct Album: Decodable, Identifiable, Hashable {
     let title: String
     let uuids: [String]   // oldest first
     let cover: String?
-    var id: String { title }
+    /// The folders it's in, in Photos: "Trips / 2024"; nil when it isn't in one.
+    let folder: String?
+
+    /// The folder names, outermost first.
+    var path: [String] {
+        (folder ?? "").components(separatedBy: " / ").filter { !$0.isEmpty }
+    }
+    var id: String { (path + [title]).joined(separator: "\u{1F}") }
 }
 
 struct Face: Decodable, Hashable {

@@ -20,6 +20,17 @@ const go = async h => { location.hash = h; await tick(); };
       check(`sidebar has ${label}`, side.includes(label), side);
     }
     check("sidebar hides empty media types", !side.includes("Panoramas"), side);
+    const folders = root.all().filter(e => e.tagName === "details");
+    check("album folders nest", folders.length === 2 && folders[0].text().startsWith("▸Travel") &&
+      folders[0].text().includes("▸2024Rome") && folders[0].text().includes("Paris"),
+      folders.map(f => f.text()).join(" | "));
+    check("albums outside folders stay at the top level",
+      !folders.some(f => f.text().includes("Trip")), side);
+    await go("#/l/abc/a/1");
+    const open = root.all().filter(e => e.tagName === "details" && "open" in e.attrs);
+    check("folders holding the open album are open", open.length === 2, open.length);
+    check("album in a folder opens", tiles() === 1, tiles());
+    await go("#/l/abc/v/all");
     check("All Photos shows every item", tiles() === 6, tiles());
 
     await go("#/l/abc/v/years");

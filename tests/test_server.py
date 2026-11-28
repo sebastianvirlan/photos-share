@@ -246,3 +246,13 @@ def test_small_thumbnail_is_photos_own_preview(make_client, fake_id, libs_dir):
     assert r.status_code == 200 and r.headers["cache-control"].startswith("private, max-age")
     preview = libs_dir / "Fake.photoslibrary/resources/derivatives/masters/P/P1_1_102_o.jpeg"
     assert r.content == preview.read_bytes()
+
+
+def test_album_folder_is_sent_when_it_has_one(make_client, fake_id):
+    client, col = make_client()
+    client.get(f"/api/libraries/{fake_id}")
+    lib = col.get(fake_id)
+    lib.albums[0] = {**lib.albums[0], "folder": "Travel / 2024"}
+    albums = client.get(f"/api/libraries/{fake_id}").json()["albums"]
+    assert albums[0]["folder"] == "Travel / 2024"
+    assert all("folder" not in al for al in albums[1:])     # none for albums outside folders

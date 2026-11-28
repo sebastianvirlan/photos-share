@@ -200,15 +200,48 @@ struct Tile: View {
 
 // MARK: - Albums and people
 
+/// Albums as Photos arranges them: folders (which can hold folders) first, then the albums at
+/// this level. Opening a folder shows the same grid for what's inside it.
 struct AlbumsGrid: View {
     @Environment(AppModel.self) private var app
     let model: LibraryModel
+    /// The folder shown; empty = the top level.
+    var path: [String] = []
     @State private var debugHidden = DebugLaunch.hidden
 
+    /// Folders directly inside `path`, each with every album anywhere inside it.
+    private var folders: [(name: String, albums: [Album])] {
+        let all = model.detail?.albums ?? []
+        var order: [String] = []
+        var byName: [String: [Album]] = [:]
+        for album in all where album.path.count > path.count && Array(album.path.prefix(path.count)) == path {
+            let name = album.path[path.count]
+            if byName[name] == nil { order.append(name) }
+            byName[name, default: []].append(album)
+        }
+        return order.sorted { $0.localizedStandardCompare($1) == .orderedAscending }.map { ($0, byName[$0]!) }
+    }
+
+    private var albums: [Album] { (model.detail?.albums ?? []).filter { $0.path == path } }
+
     var body: some View {
-        let albums = model.detail?.albums ?? []
+        let folders = folders, albums = albums
+        let showsHidden = path.isEmpty && !model.hidden.isEmpty
         ScrollView {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 16)], spacing: 20) {
+                ForEach(folders, id: \.name) { folder in
+                    NavigationLink {
+                        AlbumsGrid(model: model, path: path + [folder.name])
+                            .navigationTitle(folder.name)
+                            .navigationBarTitleDisplayMode(.inline)
+                    } label: {
+                        AlbumCell(title: folder.name,
+                                  detail: folder.albums.count == 1 ? "1 album" : "\(folder.albums.count) albums",
+                                  cover: folder.albums.lazy.compactMap(\.cover).first.map { app.api?.thumbURL(model.id, $0) } ?? nil,
+                                  symbol: "folder", isFolder: true)
+                    }
+                    .buttonStyle(.plain)
+                }
                 ForEach(albums) { album in
                     NavigationLink {
                         PhotoGrid(libraryID: model.id, assets: model.assets(of: album),
@@ -216,16 +249,17 @@ struct AlbumsGrid: View {
                             .navigationTitle(album.title)
                             .navigationBarTitleDisplayMode(.inline)
                     } label: {
-                        AlbumCell(title: album.title, count: album.uuids.count,
+                        AlbumCell(title: album.title, detail: album.uuids.count.formatted(),
                                   cover: album.cover.map { app.api?.thumbURL(model.id, $0) } ?? nil)
                     }
                     .buttonStyle(.plain)
                 }
-                if !model.hidden.isEmpty {
+                if showsHidden {
                     NavigationLink {
                         HiddenAlbum(model: model)
                     } label: {
-                        AlbumCell(title: "Hidden", count: model.hidden.count, cover: nil, symbol: "eye.slash")
+                        AlbumCell(title: "Hidden", detail: model.hidden.count.formatted(), cover: nil,
+                                  symbol: "eye.slash")
                     }
                     .buttonStyle(.plain)
                 }
@@ -233,19 +267,31 @@ struct AlbumsGrid: View {
             .padding()
         }
         .navigationDestination(isPresented: $debugHidden) { HiddenAlbum(model: model) }
+        .task {
+            // Debug only: open a folder by name (PS_FOLDER), to check folder screens.
+            if path.isEmpty, let name = DebugLaunch.folder, folders.contains(where: { $0.name == name }) {
+                debugFolder = name
+            }
+        }
+        .navigationDestination(item: $debugFolder) { name in
+            AlbumsGrid(model: model, path: [name]).navigationTitle(name).navigationBarTitleDisplayMode(.inline)
+        }
         .overlay {
-            if albums.isEmpty && model.hidden.isEmpty {
-                ContentUnavailableView("No albums", systemImage: "rectangle.stack")
+            if folders.isEmpty && albums.isEmpty && !showsHidden {
+                ContentUnavailableView(path.isEmpty ? "No albums" : "Empty folder", systemImage: "rectangle.stack")
             }
         }
     }
+
+    @State private var debugFolder: String?
 }
 
 private struct AlbumCell: View {
     let title: String
-    let count: Int
+    let detail: String
     let cover: URL?
     var symbol = "photo.on.rectangle"
+    var isFolder = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -258,8 +304,15 @@ private struct AlbumCell: View {
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 8))
+            .overlay(alignment: .bottomLeading) {
+                // A folder's card shows one of its photos with a folder badge, so it reads as a folder.
+                if isFolder && cover != nil {
+                    Image(systemName: "folder.fill").font(.title3).foregroundStyle(.white)
+                        .shadow(radius: 3).padding(8)
+                }
+            }
             Text(title).font(.subheadline).lineLimit(1)
-            Text(count.formatted()).font(.footnote).foregroundStyle(.secondary)
+            Text(detail).font(.footnote).foregroundStyle(.secondary)
         }
     }
 }
