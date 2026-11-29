@@ -55,6 +55,7 @@ final class AppNavigation {
 /// The app's window: tools in a sidebar. Every tool stays alive when you switch away, so an
 /// import, a comparison and a scan can all run at once and keep their place.
 struct MainView: View {
+    @Environment(\.openWindow) private var openWindow
     @Bindable var nav: AppNavigation
     let share: ShareModel
     let importer: ImportModel
@@ -85,6 +86,7 @@ struct MainView: View {
             .navigationTitle(nav.tool.title)
         }
         .frame(minWidth: 1040, minHeight: 640)
+        .onAppear { MainWindow.open = openWindow }      // for the Dock icon, once the window is closed
     }
 
     /// A tool kept alive when hidden; hidden ones take no clicks or keyboard shortcuts.

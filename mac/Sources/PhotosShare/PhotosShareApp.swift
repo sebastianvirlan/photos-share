@@ -40,10 +40,39 @@ struct PhotosShareApp: App {
     }
 }
 
+/// The app's one window, reopened from outside SwiftUI (the Dock icon): SwiftUI's own action
+/// for it is kept from when the window first appeared.
+@MainActor
+enum MainWindow {
+    static var open: OpenWindowAction?
+
+    static func show() {
+        if let window = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true }) {
+            window.makeKeyAndOrderFront(nil)
+        } else {
+            open?(id: "main")
+        }
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// Work that stops if the app quits.
+    static var workRunning: Bool {
+        let busy: Bool
+        switch CleanupModel.shared.state {
+        case .comparing, .acting: busy = true
+        default: busy = false
+        }
+        let dup = DuplicatesModel.shared.state
+        return ShareModel.shared.isActive || ImportModel.shared.busy || busy
+            || dup == .scanning || dup == .working || AcrossModel.shared.isBusy
+            || OverviewModel.shared.isChecking || IPhoneModel.shared.activity != nil
+            || InboxModel.shared.working
+    }
+}
+
 /// Sharing in the menu bar: whether it's on, its link, and starting or stopping it.
 struct SharingMenu: View {
     let share: ShareModel
-    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         switch share.state {
@@ -64,10 +93,7 @@ struct SharingMenu: View {
                 .disabled(share.path == nil || (share.needsPassword && !share.hasPassword))
         }
         Divider()
-        Button("Open Photos Share…") {
-            openWindow(id: "main")
-            NSApp.activate(ignoringOtherApps: true)
-        }
+        Button("Open Photos Share…") { MainWindow.show() }
         Button("Quit Photos Share") { NSApp.terminate(nil) }
             .keyboardShortcut("q")
     }
@@ -90,8 +116,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Closing the window keeps the app (and sharing) running; the Dock icon brings it back.
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+    /// Closing the window quits, unless something is running (sharing, which is also what lets
+    /// the iPhone app send photos, or an import, check or clean-up): then the app stays, and
+    /// the Dock icon or opening the app again brings the window back.
+    @MainActor
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        !MainWindow.workRunning
+    }
+
+    /// Clicking the Dock icon, or opening the app again, with no window showing.
+    @MainActor
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag { MainWindow.show() }
+        return true
+    }
 
     /// Quitting stops whatever is running: say what, and let you change your mind.
     @MainActor
