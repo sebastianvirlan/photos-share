@@ -6,6 +6,9 @@ struct IPhoneView: View {
     @State private var show: Show = .notInLibrary
     @State private var confirmRemove = false
     @State private var confirmImportDelete = false
+    @State private var previewing: Previewing?
+
+    struct Previewing: Identifiable { let id: String }
 
     enum Show: String, CaseIterable, Identifiable {
         case notInLibrary = "Not in Library", inLibrary = "In Library", all = "All"
@@ -78,6 +81,11 @@ struct IPhoneView: View {
                                 .id(item.id)
                                 .onAppear { model.thumbnail(for: item) }
                                 .onTapGesture { toggle(item) }
+                                // Both clicks of a double-click toggle (cancelling out), so single
+                                // clicks stay instant; the double-click then opens the preview.
+                                .simultaneousGesture(TapGesture(count: 2).onEnded {
+                                    previewing = Previewing(id: item.id)
+                                })
                         }
                     }
                     .padding(12)
@@ -87,6 +95,9 @@ struct IPhoneView: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
+        .sheet(item: $previewing) { p in
+            PhonePreview(model: model, items: shown, id: p.id) { toggle($0) }
+        }
         .alert("Delete \(model.removableInLibrary.count) from the iPhone?", isPresented: $confirmRemove) {
             Button("Check and Delete", role: .destructive) { model.removeAlreadyImported() }
             Button("Cancel", role: .cancel) {}
@@ -194,5 +205,104 @@ private struct PhoneTile: View {
             .opacity(inLibrary ? 0.55 : 1)
             .contentShape(Rectangle())
             .help(item.name)
+    }
+}
+
+/// Large view of one iPhone photo (double-click). ← → to move, Space to select, Esc to close.
+private struct PhonePreview: View {
+    let model: IPhoneModel
+    let items: [PhoneItem]
+    @State var id: String
+    let toggle: (PhoneItem) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var file: URL?
+    @State private var loading = false
+
+    private var index: Int? { items.firstIndex { $0.id == id } }
+    private var item: PhoneItem? { index.map { items[$0] } }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                Color.black
+                if let item {
+                    if item.isVideo, let file {
+                        VideoView(url: file)
+                    } else {
+                        // The thumbnail straight away, the full photo over it once copied.
+                        if let thumb = model.thumbnails[item.id] {
+                            Image(nsImage: thumb).resizable().aspectRatio(contentMode: .fit)
+                        }
+                        if let file, !item.isVideo {
+                            Thumbnail(path: file.path, maxPixels: 2400, fill: false, background: false)
+                        }
+                    }
+                    if loading && file == nil {
+                        ProgressView().controlSize(.large).padding()
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Divider()
+            bar
+        }
+        .frame(minWidth: 820, idealWidth: 1100, minHeight: 620, idealHeight: 820)
+        .task(id: id) {
+            file = nil
+            guard let item else { return }
+            loading = true
+            file = await model.previewFile(item)
+            loading = false
+        }
+    }
+
+    private var bar: some View {
+        HStack(spacing: 12) {
+            Button { move(-1) } label: { Image(systemName: "chevron.left") }
+                .keyboardShortcut(.leftArrow, modifiers: [])
+                .disabled((index ?? 0) == 0)
+            Button { move(1) } label: { Image(systemName: "chevron.right") }
+                .keyboardShortcut(.rightArrow, modifiers: [])
+                .disabled((index ?? 0) >= items.count - 1)
+            if let item {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.name).font(.headline).textSelection(.enabled)
+                    Text(details(item)).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+            if let i = index { Text("\(i + 1) of \(items.count)").foregroundStyle(.secondary) }
+            if let item, !model.inLibrary.contains(item.id) {
+                let selected = model.selection.contains(item.id)
+                Button { toggle(item) } label: {
+                    Label(selected ? "Selected" : "Select", systemImage: selected ? "checkmark.circle.fill" : "circle")
+                        .frame(minWidth: 90)
+                }
+                .keyboardShortcut(.space, modifiers: [])
+                .buttonStyle(.borderedProminent)
+                .tint(selected ? .accentColor : .gray)
+                .help("Space")
+                .disabled(model.busy)
+            }
+            Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+        }
+        .padding(.horizontal, 18).padding(.vertical, 12)
+    }
+
+    private func details(_ item: PhoneItem) -> String {
+        var parts: [String] = []
+        if let d = item.date { parts.append(d.formatted(date: .abbreviated, time: .shortened)) }
+        parts.append(ByteCountFormatter.string(fromByteCount: item.size, countStyle: .file))
+        if item.isVideo { parts.append("Video") }
+        if item.isLive { parts.append("Live Photo") }
+        if item.isEdited { parts.append("Edited on the iPhone") }
+        if model.inLibrary.contains(item.id) { parts.append("Already in the library") }
+        return parts.joined(separator: " · ")
+    }
+
+    private func move(_ step: Int) {
+        guard let i = index, items.indices.contains(i + step) else { return }
+        id = items[i + step].id
     }
 }
