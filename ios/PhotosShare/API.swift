@@ -87,6 +87,9 @@ struct Album: Decodable, Identifiable, Hashable {
     let cover: String?
     /// The folders it's in, in Photos: "Trips / 2024"; nil when it isn't in one.
     let folder: String?
+    /// Its place in Photos' sidebar: one number per folder level, then its own (nil from
+    /// older servers, which send albums by name).
+    let order: [Int]?
 
     /// The folder names, outermost first.
     var path: [String] {

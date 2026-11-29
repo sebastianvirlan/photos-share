@@ -310,6 +310,8 @@ def _album_json(lib: Library, album: dict) -> dict:
     out = {"title": album["title"], "uuids": album["uuids"], "cover": _album_cover(lib, album)}
     if album.get("folder"):
         out["folder"] = album["folder"]     # the folders it's in, in Photos: "Trips / 2024"
+    if album.get("order"):
+        out["order"] = album["order"]       # its place in Photos' sidebar, per folder level
     return out
 
 

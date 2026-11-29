@@ -252,7 +252,8 @@ def test_album_folder_is_sent_when_it_has_one(make_client, fake_id):
     client, col = make_client()
     client.get(f"/api/libraries/{fake_id}")
     lib = col.get(fake_id)
-    lib.albums[0] = {**lib.albums[0], "folder": "Travel / 2024"}
+    lib.albums[0] = {**lib.albums[0], "folder": "Travel / 2024", "order": [3, 1, 2]}
     albums = client.get(f"/api/libraries/{fake_id}").json()["albums"]
     assert albums[0]["folder"] == "Travel / 2024"
+    assert albums[0]["order"] == [3, 1, 2]                   # its place in Photos' sidebar
     assert all("folder" not in al for al in albums[1:])     # none for albums outside folders
