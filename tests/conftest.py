@@ -115,9 +115,9 @@ def libs_dir(tmp_path):
 @pytest.fixture
 def make_client(libs_dir):
     def make(screenshots=False, downloads=False, video="original", auth=None, only=None,
-             hidden=False):
+             hidden=False, inbox=None):
         col = Collection(libs_dir, Options(show_screenshots=screenshots, show_hidden=hidden), only)
-        return TestClient(create_app(col, video, downloads, auth)), col
+        return TestClient(create_app(col, video, downloads, auth, inbox)), col
     return make
 
 

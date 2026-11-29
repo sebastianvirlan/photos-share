@@ -34,7 +34,8 @@ IMG_CACHE = {"Cache-Control": "private, max-age=604800"}
 
 
 def create_app(col: Collection, video_mode: str, downloads: bool = False,
-               auth: Auth | None = None) -> FastAPI:
+               auth: Auth | None = None, inbox=None) -> FastAPI:
+    """`inbox`: an Inbox to receive photos from the iPhone app (private link only), or None."""
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     converter = media.VideoConverter() if video_mode == "convert" else None
 
@@ -122,8 +123,62 @@ def create_app(col: Collection, video_mode: str, downloads: bool = False,
     def info():
         """What the iPhone app checks after connecting (behind the login, so it also tells
         the app whether its token still works)."""
-        return {"app": "photos-share", "api": 1, "downloads": downloads,
-                "video": video_mode}
+        out = {"app": "photos-share", "api": 1, "downloads": downloads, "video": video_mode,
+               "inbox": inbox is not None}
+        if inbox is not None:
+            lib, is_system = inbox.library()
+            out["inbox_library"] = lib.stem if lib else None
+            out["inbox_library_is_system"] = is_system
+        return out
+
+    if inbox is not None:
+        from .inbox import InboxError
+
+        def refused(e: InboxError) -> JSONResponse:
+            return JSONResponse({"error": str(e)}, status_code=400)
+
+        @app.post("/api/inbox/check")
+        async def inbox_check(request: Request):
+            """Which of these iPhone photos ({id, name, size, date}) the library already has."""
+            body = await request.json()
+            items = body.get("items") if isinstance(body, dict) else None
+            if not isinstance(items, list):
+                return JSONResponse({"error": "Expected {items: [...]}."}, status_code=400)
+            have = await asyncio.to_thread(inbox.have, items)
+            return {"have": have}
+
+        @app.put("/api/inbox/{item_id}/{filename}")
+        async def inbox_put(item_id: str, filename: str, request: Request):
+            try:
+                f = inbox.writer(item_id, filename)
+            except InboxError as e:
+                return refused(e)
+            ok = False
+            try:
+                async for chunk in request.stream():
+                    f.write(chunk)
+                ok = True
+            finally:
+                f.close(ok)
+            return {"ok": True}
+
+        @app.post("/api/inbox/{item_id}/done")
+        async def inbox_done(item_id: str, request: Request):
+            try:
+                inbox.complete(item_id, await request.json())
+            except InboxError as e:
+                return refused(e)
+            except ValueError:
+                return JSONResponse({"error": "Expected a JSON manifest."}, status_code=400)
+            return {"ok": True}
+
+        @app.post("/api/inbox/status")
+        async def inbox_status(request: Request):
+            body = await request.json()
+            ids = body.get("ids") if isinstance(body, dict) else None
+            if not isinstance(ids, list):
+                return JSONResponse({"error": "Expected {ids: [...]}."}, status_code=400)
+            return inbox.status([str(i) for i in ids])
 
     @app.get("/api/libraries")
     def libraries():
