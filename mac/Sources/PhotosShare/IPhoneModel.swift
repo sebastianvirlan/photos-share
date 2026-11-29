@@ -87,6 +87,22 @@ final class IPhoneModel: NSObject {
         }
     }
 
+    // MARK: - Preview
+
+    /// Copies kept for previewing (removed when the iPhone is unplugged).
+    private var previewCopies: [String: URL] = [:]
+    private let previewDir = FileManager.default.temporaryDirectory
+        .appendingPathComponent("iPhone previews \(ProcessInfo.processInfo.processIdentifier)")
+
+    /// The item's file copied off the iPhone (once), to show it full size or play it.
+    func previewFile(_ item: PhoneItem) async -> URL? {
+        if let url = previewCopies[item.id], FileManager.default.fileExists(atPath: url.path) { return url }
+        let dir = previewDir.appendingPathComponent(item.id.replacingOccurrences(of: "/", with: "_"))
+        guard let url = try? await download(item.primary, into: dir) else { return nil }
+        previewCopies[item.id] = url
+        return url
+    }
+
     // MARK: - Import
 
     func importSelected() {
@@ -311,6 +327,8 @@ final class IPhoneModel: NSObject {
         requested = []
         inLibrary = []
         libraryChecked = false
+        previewCopies = [:]
+        try? FileManager.default.removeItem(at: previewDir)
         state = .noDevice
     }
 

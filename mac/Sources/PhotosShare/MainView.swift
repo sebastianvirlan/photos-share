@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum Tool: String, CaseIterable, Identifiable {
-    case share, importer, iphone, cleanup, duplicates
+    case iphone, importer, cleanup, duplicates, share
     var id: String { rawValue }
 
     var title: String {
