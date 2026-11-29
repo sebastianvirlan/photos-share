@@ -43,6 +43,14 @@ enum DebugLaunch {
     static var openItem: Int? { env["PS_OPEN"].flatMap(Int.init) }
     /// Saves the opened item to Photos straight away.
     static var save: Bool { env["PS_SAVE"] != nil }
+    /// Shows the opened item's Info panel.
+    static var info: Bool { env["PS_INFO"] != nil }
+    /// Starts selecting in the grid, with the N newest items picked.
+    static var select: Int? { env["PS_SELECT"].flatMap(Int.init) }
+    /// Text to search for in the Search tab.
+    static var search: String? { env["PS_SEARCH"] }
+    /// Opens Places from Albums.
+    static var places: Bool { env["PS_PLACES"] != nil }
     #else
     static let connect: (String, String?)? = nil
     static let openLibrary = false
@@ -57,5 +65,9 @@ enum DebugLaunch {
     static let filter: String? = nil
     static let openItem: Int? = nil
     static let save = false
+    static let info = false
+    static let select: Int? = nil
+    static let search: String? = nil
+    static let places = false
     #endif
 }

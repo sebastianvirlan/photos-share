@@ -14,6 +14,10 @@ struct PhotoCollection: UIViewRepresentable {
     /// An item to keep in view while the viewer is open (swiping there).
     var follow: String?
     let summary: String
+    /// Picking photos (Select): a tap picks or unpicks instead of opening.
+    var selecting = false
+    var selected: Set<String> = []
+    var onToggle: (String) -> Void = { _ in }
     let onOpen: (Int) -> Void
     @Environment(\.refresh) private var refresh
 
@@ -60,6 +64,11 @@ struct PhotoCollection: UIViewRepresentable {
             view.reloadData()
             view.scrolledToEnd = false      // newest at the bottom again, like Photos
         }
+        if selecting != c.lastSelecting || selected != c.lastSelected {
+            c.lastSelecting = selecting
+            c.lastSelected = selected
+            view.reconfigureItems(at: view.indexPathsForVisibleItems)
+        }
         if let jump, jump != c.lastJump {
             c.lastJump = jump
             c.scroll(to: jump, at: .top)
@@ -95,6 +104,8 @@ struct PhotoCollection: UIViewRepresentable {
         var ids: [String] = []
         var lastJump: String?
         var lastFollow: String?
+        var lastSelecting = false
+        var lastSelected: Set<String> = []
         /// The chosen column count; nil = the default for the width.
         var columns: Int?
 
@@ -108,8 +119,9 @@ struct PhotoCollection: UIViewRepresentable {
             let cell = cv.dequeueReusableCell(withReuseIdentifier: "tile", for: indexPath)
             let p = parent!
             let asset = p.assets[indexPath.item]
+            let picked: Bool? = p.selecting ? p.selected.contains(asset.id) : nil
             cell.contentConfiguration = UIHostingConfiguration {
-                Tile(libraryID: p.libraryID, asset: asset)
+                Tile(libraryID: p.libraryID, asset: asset, picked: picked)
                     .matchedTransitionSource(id: asset.id, in: p.zoom)
                     .environment(p.app)
             }
@@ -128,7 +140,12 @@ struct PhotoCollection: UIViewRepresentable {
         }
 
         func collectionView(_ cv: UICollectionView, didSelectItemAt indexPath: IndexPath) {
-            parent.onOpen(indexPath.item)
+            cv.deselectItem(at: indexPath, animated: false)
+            if parent.selecting {
+                parent.onToggle(parent.assets[indexPath.item].id)
+            } else {
+                parent.onOpen(indexPath.item)
+            }
         }
 
         @objc func refreshed(_ control: UIRefreshControl) {

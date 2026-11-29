@@ -8,6 +8,7 @@ struct LibraryScreen: View {
     @State private var model: LibraryModel
     @State private var tab: Page = Page(rawValue: DebugLaunch.tab ?? "") ?? .photos
     @State private var zoom: PhotosTab.Zoom = PhotosTab.Zoom(rawValue: DebugLaunch.zoom ?? "") ?? .all
+    @State private var selection = GridSelection()
 
     enum Page: String { case photos, albums, people }
 
@@ -21,10 +22,16 @@ struct LibraryScreen: View {
         return false
     }
 
+    /// Select is offered on All Photos, as in Photos.
+    private var showsSelect: Bool { showsPhotoControls && zoom == .all }
+
     var body: some View {
         TabView(selection: $tab) {
             Tab("Photos", systemImage: "photo.on.rectangle", value: Page.photos) {
-                LibraryState(model: model) { PhotosTab(model: model, zoom: $zoom) }
+                LibraryState(model: model) {
+                    PhotosTab(model: model, zoom: $zoom, selection: selection)
+                        .toolbar(selection.selecting ? .hidden : .automatic, for: .tabBar)
+                }
             }
             Tab("Albums", systemImage: "rectangle.stack", value: Page.albums) {
                 LibraryState(model: model) { AlbumsGrid(model: model) }
@@ -33,10 +40,20 @@ struct LibraryScreen: View {
                 LibraryState(model: model) { PeopleGrid(model: model) }
             }
         }
+        .onChange(of: tab) { selection.end() }
+        .onChange(of: zoom) { selection.end() }
         .navigationTitle(summary.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if showsPhotoControls {
+            if showsSelect {
+                SelectionToolbar(selection: selection) { share in
+                    if let api = app.api {
+                        selection.act(share: share, api: api, libraryID: model.id, assets: model.shown,
+                                      downloads: model.detail?.downloads ?? false)
+                    }
+                }
+            }
+            if showsPhotoControls && !selection.selecting {
                 ToolbarItem(placement: .principal) {
                     Picker("Group by", selection: $zoom) {
                         ForEach(PhotosTab.Zoom.allCases, id: \.self) { Text($0.title) }

@@ -262,3 +262,21 @@ def test_albums_follow_photos_sidebar_order():
     out = albums_from(members, {"P1": "2024"})
     assert [a["title"] for a in out] == ["Zoo", "Paris", "Rome", "Aardvark"]   # unknown last
     assert out[1]["order"] == [2, 1]
+
+
+def test_exif_keeps_only_what_photos_has():
+    import types
+    from photos_share.library import _exif
+
+    e = types.SimpleNamespace(camera_make="Canon", camera_model="Canon EOS R6", lens_model=None,
+                              focal_length=50.0, aperture=1.8, iso=0, shutter_speed=0.004,
+                              fps=None, duration=None, codec="")
+    assert _exif(types.SimpleNamespace(exif_info=e)) == {
+        "make": "Canon", "model": "Canon EOS R6", "focal": 50.0, "aperture": 1.8, "shutter": 0.004}
+    assert _exif(types.SimpleNamespace(exif_info=None)) is None
+
+    class Broken:
+        @property
+        def exif_info(self):
+            raise RuntimeError("odd")
+    assert _exif(Broken()) is None

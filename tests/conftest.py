@@ -52,7 +52,9 @@ def asset(uuid, date, **kw):
 
 ASSETS = [
     asset("P1", "2024-05-01T10:00:00+01:00", original="originals/P/P1.jpeg", filename="IMG_0001.JPG",
-          favorite=True, kinds="s", lat=44.43, lon=26.1, place="Bucharest, Romania", persons=[0]),
+          favorite=True, kinds="s", lat=44.43, lon=26.1, place="Bucharest, Romania", persons=[0],
+          exif={"make": "Apple", "model": "Apple iPhone 15 Pro", "lens": "iPhone 15 Pro back camera 6.86mm f/1.78",
+                "focal": 6.86, "aperture": 1.78, "iso": 64, "shutter": 0.00833}),
     asset("P2", "2023-02-01T09:30:00+00:00", original="originals/P/P2.jpeg",
           edited="resources/renders/P/P2_edited.jpeg"),
     asset("SS", "2023-01-15T12:00:00+00:00", original="originals/S/SS.jpeg", is_screenshot=True,

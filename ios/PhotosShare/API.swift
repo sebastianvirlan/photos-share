@@ -98,6 +98,24 @@ struct Album: Decodable, Identifiable, Hashable {
     var id: String { (path + [title]).joined(separator: "\u{1F}") }
 }
 
+/// File and camera details for the Info panel (see `_info_json` in server.py).
+struct PhotoInfo: Decodable {
+    let name: String?
+    let width: Int
+    let height: Int
+    let edited: Bool?
+    let bytes: Int?
+    let camera: String?
+    let lens: String?
+    let focal: Double?
+    let aperture: Double?
+    let iso: Int?
+    let shutter: Double?
+    let fps: Double?
+    let duration: Double?
+    let codec: String?
+}
+
 struct Face: Decodable, Hashable {
     let u: String
     let x: Double
@@ -288,6 +306,11 @@ struct API: Sendable {
     func videoReady(_ lib: String, _ uuid: String) async throws -> String {
         struct S: Decodable { let state: String }
         return try await get("/video-status/\(lib)/\(uuid)", as: S.self).state
+    }
+
+    /// The Info panel's details for one photo (older servers don't have this: 404).
+    func photoInfo(_ lib: String, _ uuid: String) async throws -> PhotoInfo {
+        try await get("/api/libraries/\(lib)/info/\(uuid)")
     }
 
     func thumbURL(_ lib: String, _ uuid: String) -> URL { url("/thumb/\(lib)/\(uuid)") }
