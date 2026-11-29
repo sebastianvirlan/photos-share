@@ -70,14 +70,20 @@ struct PhotoCollection: UIViewRepresentable {
         }
     }
 
-    /// Starts at the newest photos (the bottom), once laid out.
+    /// Starts at the newest photos (the bottom), or at `startItem` (a month picked in Months),
+    /// once laid out: a scroll asked for before then has no size to work with.
     final class GridView: UICollectionView {
         var scrolledToEnd = false
+        var startItem: IndexPath?
 
         override func layoutSubviews() {
             super.layoutSubviews()
             guard !scrolledToEnd, bounds.height > 0, contentSize.height > 0 else { return }
             scrolledToEnd = true
+            if let startItem, startItem.item < numberOfItems(inSection: 0) {
+                scrollToItem(at: startItem, at: .top, animated: false)
+                return
+            }
             let bottom = contentSize.height - bounds.height + adjustedContentInset.bottom
             contentOffset.y = max(-adjustedContentInset.top, bottom)
         }
@@ -134,6 +140,10 @@ struct PhotoCollection: UIViewRepresentable {
 
         func scroll(to id: String, at position: UICollectionView.ScrollPosition) {
             guard let view, let i = parent.assets.firstIndex(where: { $0.id == id }) else { return }
+            guard view.scrolledToEnd else {
+                view.startItem = IndexPath(item: i, section: 0)   // not laid out yet: start there
+                return
+            }
             view.layoutIfNeeded()
             view.scrollToItem(at: IndexPath(item: i, section: 0), at: position, animated: false)
         }

@@ -26,6 +26,8 @@ enum DebugLaunch {
     static var folder: String? { env["PS_FOLDER"] }
     /// years | months | all
     static var zoom: String? { env["PS_ZOOM"] }
+    /// A month to pick from Months, e.g. "2023-03".
+    static var month: String? { env["PS_MONTH"] }
     /// A pinch to apply to the grid: "scale,x,y" (x, y from 0 to 1 across the screen).
     static var pinch: (scale: CGFloat, x: CGFloat, y: CGFloat)? {
         guard let v = env["PS_PINCH"]?.split(separator: ",").compactMap({ Double($0) }), v.count == 3 else { return nil }
@@ -46,6 +48,7 @@ enum DebugLaunch {
     static let hidden = false
     static let folder: String? = nil
     static let zoom: String? = nil
+    static let month: String? = nil
     static let pinch: (scale: CGFloat, x: CGFloat, y: CGFloat)? = nil
     static let pollSeconds: Double? = nil
     static let filter: String? = nil

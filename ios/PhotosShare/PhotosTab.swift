@@ -87,6 +87,15 @@ struct PhotosTab: View {
         }
         // Soft: the frosting under the top bar fades out downwards, as in Photos.
         .scrollEdgeEffectStyle(.soft, for: .top)
+        .task {
+            // Debug only: pick a month from Months ("2023-03"), as a tap on its card does.
+            if let id = DebugLaunch.month, let month = model.months.first(where: { $0.id == id }) {
+                try? await Task.sleep(for: .seconds(1))
+                photoJump = month.first.id
+                fromCard = true
+                zoom = .all
+            }
+        }
         // Picking from the switch at the top starts that view at its newest end.
         .onChange(of: zoom) {
             if !fromCard { monthJump = nil; photoJump = nil }
