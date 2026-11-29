@@ -285,9 +285,14 @@ enum PhotoKitDelete {
         }
 
         let ids = items.map { "\($0.uuid)/L0/001" }
-        let found = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil)
+        // PhotoKit leaves hidden photos out of every lookup unless asked: without this, a
+        // selection that includes hidden photos always came up short, and nothing was deleted.
+        let options = PHFetchOptions()
+        options.includeHiddenAssets = true
+        let found = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: options)
         guard found.count == items.count else {
-            throw CleanupFailure("Only \(found.count) of \(items.count) photos were found in the System Photo Library; nothing was deleted.")
+            throw CleanupFailure("Only \(found.count) of \(items.count) photos were found in the System Photo Library; nothing was deleted. "
+                + "If some are hidden: macOS doesn’t give apps hidden photos while Photos locks its Hidden album (Photos → Settings → General → “Use Touch ID or Password”). Turn that off for the deletion, or unhide them first.")
         }
         let expected = Dictionary(items.map { ($0.uuid, epoch($0.date)) }, uniquingKeysWith: { a, _ in a })
         var mismatch: String?
