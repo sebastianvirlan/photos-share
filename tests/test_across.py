@@ -59,11 +59,75 @@ def test_folders_expand_to_their_libraries(tmp_path):
     assert [p.name for p in got] == ["A.photoslibrary", "B.photoslibrary", "C.photoslibrary"]
 
 
-def test_json_lists_a_sample_of_photos_only_here(tmp_path, monkeypatch):
-    monkeypatch.setattr(across.dedupe, "thumbnail_map", lambda path: {"c2": "/t/c2.jpg"})
-    r = across.analyse([("A", [item("a1", "F1")]), ("C", [item("c1", "F1"), item("c2", "F2")])])
+def test_json_lists_each_picture_in_several_libraries(monkeypatch):
+    monkeypatch.setattr(across.dedupe, "thumbnail_map", lambda path: {"c1": "/t/c1.jpg"})
+    monkeypatch.setattr(across.dedupe, "system_library", lambda: Path("/x/A.photoslibrary"))
+    r = across.analyse([("A", [item("a1", "F1")]), ("C", [item("c1", "F1", edited=True), item("c2", "F2")])])
     out = across.to_json(r, [Path("/x/A.photoslibrary"), Path("/x/C.photoslibrary")])
-    c = out["libraries"][1]
-    assert c["path"] == "/x/C.photoslibrary" and "unique_items" not in c
-    assert c["sample"] == [{"uuid": "c2", "name": None, "date": "2024-01-01T10:00:00", "edited": False,
-                            "thumb": "/t/c2.jpg"}]
+    a, c = out["libraries"]
+    assert a["is_system"] and not c["is_system"] and "unique_items" not in c
+    assert out["in_several"] == 1 and len(out["groups"]) == 1
+    g = out["groups"][0]
+    assert [(x["library"], x["uuid"], x["thumb"]) for x in g["copies"]] == [("A", "a1", None), ("C", "c1", "/t/c1.jpg")]
+    assert g["keep"] == ["/x/C.photoslibrary", "c1"]          # the edited copy is suggested
+
+
+# ---- keeping one copy ---------------------------------------------------------------------
+
+P = across.Photo
+ok = lambda s, d, how: None        # noqa: E731 - every file check passes
+PATHS = [Path("/x/A.photoslibrary"), Path("/x/B.photoslibrary"), Path("/x/C.photoslibrary")]
+A, B, C = (str(p) for p in PATHS)
+
+
+def test_suggests_the_biggest_library_when_nothing_else_differs():
+    libs = [("A", [P(item("a1", "F1"))]), ("B", [P(item("b1", "F1")), P(item("b2", "F2"))])]
+    g = across.analyse(libs)["groups"][0]
+    assert g["keep"][1].item.uuid == "b1"
+    libs[1] = ("B", [P(item("b1", "F1"), marked=True), P(item("b2", "F2"))])
+    assert across.analyse(libs)["groups"][0]["keep"][1].item.uuid == "a1"   # never one marked to go
+
+
+def test_removes_the_other_copies():
+    libs = [("A", [P(item("a1", "F1"))]), ("B", [P(item("b1", "F1"))]), ("C", [P(item("c1", "F1"))])]
+    go, skipped = across.resolve(libs, PATHS, [{"keep": [B, "b1"], "remove": [[A, "a1"], [C, "c1"], [B, "b1"]]}],
+                                 check=ok)
+    assert {i: [x.uuid for x in v] for i, v in go.items()} == {0: ["a1"], 2: ["c1"]} and skipped == []
+
+
+def test_same_uuid_in_two_libraries_is_told_apart():
+    """A library copied as a whole keeps its photos' ids."""
+    libs = [("A", [P(item("u1", "F1"))]), ("B", [P(item("u1", "F1"))])]
+    go, _ = across.resolve(libs, PATHS[:2], [{"keep": [A, "u1"], "remove": [[B, "u1"]]}], check=ok)
+    assert list(go) == [1]
+
+
+def test_nothing_goes_when_the_kept_copy_is_marked_for_removal():
+    libs = [("A", [P(item("a1", "F1"), marked=True)]), ("B", [P(item("b1", "F1"))])]
+    go, skipped = across.resolve(libs, PATHS[:2], [{"keep": [A, "a1"], "remove": [[B, "b1"]]}], check=ok)
+    assert go == {} and skipped[0]["reason"].startswith("The copy to keep is gone")
+
+
+def test_an_edit_is_never_given_up_for_a_copy_without_it():
+    libs = [("A", [P(item("a1", "F1", edited=True))]), ("B", [P(item("b1", "F1"))])]
+    go, skipped = across.resolve(libs, PATHS[:2], [{"keep": [B, "b1"], "remove": [[A, "a1"]]}], check=ok)
+    assert go == {} and "edit would be lost" in skipped[0]["reason"]
+    go, _ = across.resolve(libs, PATHS[:2], [{"keep": [A, "a1"], "remove": [[B, "b1"]]}], check=ok)
+    assert list(go) == [1]
+
+
+def test_kept_copy_must_check_out_and_still_match():
+    libs = [("A", [P(item("a1", "F1"))]), ("B", [P(item("b1", "F1")), P(item("b2", "F9"))])]
+    go, skipped = across.resolve(libs, PATHS[:2], [{"keep": [A, "a1"], "remove": [[B, "b1"]]}],
+                                 check=lambda s, d, how: "The original file is missing from the destination library.")
+    assert go == {} and "didn’t check out" in skipped[0]["reason"]
+    go, skipped = across.resolve(libs, PATHS[:2], [{"keep": [A, "a1"], "remove": [[B, "b2"], [B, "gone"]]}], check=ok)
+    assert go == {} and [s["reason"] for s in skipped] == [
+        "It’s no longer the same picture as the copy kept.", "It’s no longer in its library."]
+
+
+def test_marking_albums_are_recognised():
+    assert across.is_marking_album("In Main Library – safe to delete (2)")
+    assert across.is_marking_album("Duplicates to delete")
+    assert across.is_marking_album(across.ALBUM)
+    assert not across.is_marking_album("Trips") and not across.is_marking_album(None)

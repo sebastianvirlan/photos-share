@@ -138,6 +138,7 @@ struct MainView: View {
             default: return nil
             }
         case .across:
+            if across.state == .removing { return .init(text: "Removing…", busy: true) }
             if across.isComparing {
                 let p = across.progress
                 return .init(text: p.count > 0 ? "Reading \(p.index + 1) of \(p.count)…" : "Comparing…", busy: true)
