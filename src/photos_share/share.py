@@ -97,7 +97,13 @@ class Share:
 
         from .server import create_app
 
-        app = create_app(self.collection, self.cfg.video, self.cfg.downloads, self.auth)
+        # Photos can be sent from the iPhone app only over the private link (or on this Mac):
+        # on the public link anyone who learned the password could add to the library.
+        inbox = None
+        if self.cfg.mode in ("tailscale", "local"):
+            from .inbox import Inbox
+            inbox = Inbox()
+        app = create_app(self.collection, self.cfg.video, self.cfg.downloads, self.auth, inbox)
         return uvicorn.Server(uvicorn.Config(app, host=self.host, port=self.cfg.port,
                                              log_level="warning"))
 
