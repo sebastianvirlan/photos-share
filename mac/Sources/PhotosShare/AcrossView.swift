@@ -5,6 +5,7 @@ import SwiftUI
 /// and which libraries are entirely inside another.
 struct AcrossView: View {
     @Bindable var model: AcrossModel
+    @State private var confirming = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -13,6 +14,12 @@ struct AcrossView: View {
             content
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
+        .confirmationDialog("Remove \(model.removals) copies?", isPresented: $confirming, titleVisibility: .visible) {
+            Button("Remove \(model.removals) Copies", role: .destructive) { model.resolve() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Each ticked picture stays in the library you chose. Every library is read again first, and a copy is only removed if the kept one is still there, isn’t marked for removal itself, checks out on disk, and has the edit if the removed copy had one.\n\nFrom the System Photo Library, copies go to Recently Deleted (macOS asks first). From other libraries, they’re put in an album “Also in other libraries – safe to delete” for you to delete in Photos.")
+        }
     }
 
     // MARK: - What's compared
@@ -34,7 +41,7 @@ struct AcrossView: View {
                                 Button { model.remove(path) } label: { Image(systemName: "xmark.circle.fill") }
                                     .buttonStyle(.plain)
                                     .foregroundStyle(.secondary)
-                                    .disabled(model.isComparing)
+                                    .disabled(model.isBusy)
                                     .help("Remove from the comparison")
                             }
                             .padding(.horizontal, 10).padding(.vertical, 5)
@@ -54,16 +61,19 @@ struct AcrossView: View {
 
     @ViewBuilder private var content: some View {
         switch model.state {
-        case .comparing:
+        case .comparing, .removing:
             let p = model.progress
+            let removing = model.state == .removing
             VStack(spacing: 10) {
                 ProgressView(value: p.total > 0 ? Double(p.done) : nil, total: Double(max(p.total, 1)))
                     .frame(width: 360)
-                Text(p.library.isEmpty ? "Starting…"
+                Text(p.phase == "checking" ? "Checking each copy, then removing…"
+                     : p.library.isEmpty ? "Starting…"
                      : "\(p.phase == "opening" ? "Opening" : "Reading") “\(p.library)” (\(p.index + 1) of \(p.count))")
                     .font(.headline)
-                Text("Each library is read once from disk: a minute or two for a big one on an external drive.")
-                    .font(.caption).foregroundStyle(.secondary)
+                Text(removing ? "Every library is read again first, so nothing is removed on an old comparison. Photos may open each library to make the album."
+                     : "Each library is read once from disk: a minute or two for a big one on an external drive.")
+                    .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .failed(let message) where model.report == nil:
@@ -91,6 +101,11 @@ struct AcrossView: View {
                     .font(.callout).foregroundStyle(.secondary)
                 if case .failed(let message) = model.state {
                     Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.caption)
+                }
+                if let m = model.message {
+                    Label(m.text, systemImage: m.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                        .foregroundStyle(m.ok ? Color.green : Color.orange).font(.callout)
+                        .textSelection(.enabled)
                 }
             }
             .padding(.horizontal, 24).padding(.vertical, 12)
@@ -121,7 +136,8 @@ struct AcrossView: View {
                 }
                 .width(90)
             }
-            .frame(minHeight: 160, idealHeight: 220)
+            // As tall as its rows (up to about eight), so the details below get the room.
+            .frame(height: CGFloat(min(r.libraries.count, 8)) * 26 + 40)
 
             Divider()
             if let lib = r.libraries.first(where: { $0.id == model.selected }) {
@@ -139,11 +155,16 @@ struct AcrossView: View {
             Divider()
             HStack(spacing: 12) {
                 Button("Add Libraries…") { addLibraries() }
-                    .disabled(model.isComparing)
+                    .disabled(model.isBusy)
                 Spacer()
                 if model.isComparing {
                     Button("Stop") { model.cancel() }
-                } else {
+                } else if model.state != .removing {
+                    if model.report?.groups.isEmpty == false {
+                        Button("Remove \(model.removals) Copies…", role: .destructive) { confirming = true }
+                            .disabled(model.removals == 0)
+                            .help("Keep the chosen copy of each ticked picture, and remove the others.")
+                    }
                     Button(model.report == nil ? "Compare" : "Compare Again") { model.compare() }
                         .buttonStyle(.borderedProminent)
                         .keyboardShortcut(.defaultAction)
@@ -193,22 +214,7 @@ private struct LibraryDetail: View {
                         }
                     }
                 }
-                if !lib.sample.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(lib.unique > lib.sample.count
-                             ? "Only in “\(lib.name)” (newest \(lib.sample.count) of \(lib.unique.formatted()))"
-                             : "Only in “\(lib.name)”")
-                            .font(.subheadline.weight(.semibold))
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 72), spacing: 4)], spacing: 4) {
-                            ForEach(lib.sample) { s in
-                                Thumbnail(path: s.thumb, maxPixels: 160)
-                                    .frame(width: 72, height: 72)
-                                    .clipShape(RoundedRectangle(cornerRadius: 4))
-                                    .help([s.name, String(s.date.prefix(10))].compactMap { $0 }.joined(separator: " · "))
-                            }
-                        }
-                    }
-                }
+                PicturesInSeveral(model: model, lib: lib)
             }
             .padding(.horizontal, 24).padding(.vertical, 14)
             .frame(maxWidth: .infinity, alignment: .leading)

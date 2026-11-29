@@ -161,7 +161,7 @@ enum WindowSnapshot {
                     inside: [String]) -> AcrossLibrary {
             .init(name: name, path: "/Volumes/Drive/Photolibraries/\(name).photoslibrary", total: total,
                   pictures: total - copies, within_copies: copies, unique: unique, shared: total - copies - unique,
-                  edited_here: edited, shared_with: with, contained_in: inside, sample: [])
+                  edited_here: edited, shared_with: with, contained_in: inside, is_system: name == "Seb&Mariana")
         }
         AcrossModel.shared.showForSnapshot(AcrossReport(libraries: [
             across("Seb&Mariana", total: 48_210, unique: 30_114, edited: 0, copies: 212,
@@ -172,7 +172,20 @@ enum WindowSnapshot {
                    with: [share("Seb&Mariana", 3_002), share("iPhone 13 Backup", 2_100)], inside: []),
             across("Wedding", total: 2_480, unique: 0, edited: 19, copies: 0,
                    with: [share("Seb&Mariana", 2_461)], inside: []),
-        ], distinct: 50_012, in_several: 14_800, total: 66_773))
+        ], groups: {
+            func copy(_ lib: String, _ n: Int, edited: Bool = false, marked: Bool = false) -> AcrossCopy {
+                .init(library: lib, path: "/Volumes/Drive/Photolibraries/\(lib).photoslibrary", uuid: "\(lib)-\(n)",
+                      name: "img_\(4000 + n).heic", date: "2024-06-0\(n % 9 + 1)T10:2\(n % 6):00", edited: edited,
+                      hidden: false, size: 2_400_000, marked: marked, thumb: nil)
+            }
+            func group(_ copies: [AcrossCopy]) -> AcrossGroup {
+                let keep = copies.first(where: { $0.edited && !$0.marked }) ?? copies.first { !$0.marked }!
+                return .init(copies: copies, keep: [keep.path, keep.uuid])
+            }
+            return [group([copy("Seb&Mariana", 1), copy("iPhone 13 Backup", 1), copy("Trips", 1)]),
+                    group([copy("Seb&Mariana", 2), copy("Wedding", 2, edited: true)]),
+                    group([copy("Seb&Mariana", 3, marked: true), copy("iPhone 13 Backup", 3)])]
+        }(), distinct: 50_012, in_several: 14_800, total: 66_773))
 
         // Only the tools asked for; the iPhone tab never (it shows a real phone's photos).
         let only = ProcessInfo.processInfo.environment["PS_WINDOW_TOOLS"]?.split(separator: ",").map(String.init)
@@ -180,6 +193,10 @@ enum WindowSnapshot {
             AppNavigation.shared.tool = tool
             try? await Task.sleep(for: .seconds(1))
             guard let window = NSApp.windows.first(where: { $0.isVisible }) else { continue }
+            if let h = ProcessInfo.processInfo.environment["PS_WINDOW_HEIGHT"].flatMap(Double.init) {
+                window.setContentSize(NSSize(width: window.contentLayoutRect.width, height: h))
+                try? await Task.sleep(for: .milliseconds(500))
+            }
             // The real window as on screen (needs Screen Recording permission for the caller).
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
