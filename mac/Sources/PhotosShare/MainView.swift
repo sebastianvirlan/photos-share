@@ -1,13 +1,14 @@
 import SwiftUI
 
 enum Tool: String, CaseIterable, Identifiable {
-    case share, importer, cleanup, duplicates
+    case share, importer, iphone, cleanup, duplicates
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .share: "Sharing"
         case .importer: "Import"
+        case .iphone: "iPhone"
         case .cleanup: "Clean Up"
         case .duplicates: "Find Duplicates"
         }
@@ -17,6 +18,7 @@ enum Tool: String, CaseIterable, Identifiable {
         switch self {
         case .share: "Your libraries as a website"
         case .importer: "Copy photos between libraries"
+        case .iphone: "Import from an iPhone over USB"
         case .cleanup: "Remove what’s safely imported"
         case .duplicates: "Merge copies in one library"
         }
@@ -26,6 +28,7 @@ enum Tool: String, CaseIterable, Identifiable {
         switch self {
         case .share: "globe"
         case .importer: "square.and.arrow.down.on.square"
+        case .iphone: "iphone"
         case .cleanup: "checkmark.shield"
         case .duplicates: "square.on.square"
         }
@@ -49,6 +52,7 @@ struct MainView: View {
     @Bindable var nav: AppNavigation
     let share: ShareModel
     let importer: ImportModel
+    let iphone: IPhoneModel
     let cleanup: CleanupModel
     let duplicates: DuplicatesModel
 
@@ -64,6 +68,7 @@ struct MainView: View {
             ZStack {
                 page(.share) { ShareView(model: share) }
                 page(.importer) { ImportView(model: importer) }
+                page(.iphone) { IPhoneView(model: iphone) }
                 page(.cleanup) { CleanupView(model: cleanup) }
                 page(.duplicates) { DuplicatesView(model: duplicates) }
             }
@@ -103,6 +108,14 @@ struct MainView: View {
             if !importer.queued.isEmpty { return .init(text: "\(importer.queued.count) queued, not started", busy: false, tint: .orange) }
             if !importer.interrupted.isEmpty { return .init(text: "An import didn’t finish", busy: false, tint: .orange) }
             return nil
+        case .iphone:
+            if let activity = iphone.activity { return .init(text: activity, busy: true) }
+            switch iphone.state {
+            case .ready: return .init(text: iphone.deviceName, busy: false, tint: .green)
+            case .loading: return .init(text: "Reading the iPhone…", busy: true)
+            case .restricted: return .init(text: "Unlock the iPhone", busy: false, tint: .orange)
+            case .noDevice, .failed: return nil
+            }
         case .cleanup:
             switch cleanup.state {
             case .comparing: return .init(text: "Comparing…", busy: true)
