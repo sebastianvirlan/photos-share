@@ -7,6 +7,10 @@ struct ServerInfo: Decodable {
     let api: Int
     let downloads: Bool
     let video: String
+    /// The Mac accepts photos sent from this app (only when sharing on the private link).
+    let inbox: Bool?
+    let inbox_library: String?
+    let inbox_library_is_system: Bool?
 }
 
 struct LibrarySummary: Decodable, Identifiable, Hashable {
@@ -179,6 +183,39 @@ struct API: Sendable {
         let (data, resp) = try await API.session.data(for: request(path))
         guard let http = resp as? HTTPURLResponse else { throw APIError.http(0) }
         return (data, http)
+    }
+
+    struct Failure: LocalizedError {
+        let errorDescription: String?
+        init(_ m: String) { errorDescription = m }
+    }
+
+    /// POSTs JSON and returns the reply as a dictionary (an "error" key when refused).
+    func post(_ path: String, json: Any) async throws -> [String: Any] {
+        var r = request(path)
+        r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = try JSONSerialization.data(withJSONObject: json)
+        let (data, resp) = try await API.session.data(for: r)
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        if code == 401 { throw APIError.needsPassword }
+        let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        guard code == 200 || body["error"] != nil else { throw APIError.http(code) }
+        return body
+    }
+
+    /// Uploads a file's bytes with PUT (streamed from disk, so big videos don't fill memory).
+    func upload(_ file: URL, to path: String) async throws {
+        var r = request(path)
+        r.httpMethod = "PUT"
+        r.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        r.timeoutInterval = 600
+        let (data, resp) = try await API.session.upload(for: r, fromFile: file)
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard code == 200 else {
+            let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+            throw Failure(body?["error"] as? String ?? "The Mac refused it (\(code)).")
+        }
     }
 
     func get<T: Decodable>(_ path: String, as: T.Type = T.self) async throws -> T {

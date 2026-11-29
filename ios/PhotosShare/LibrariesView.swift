@@ -6,6 +6,7 @@ struct LibrariesView: View {
     @State private var loaded = false
     @State private var error: String?
     @State private var path: [LibrarySummary] = []
+    @State private var debugSend = DebugLaunch.send != nil
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -33,7 +34,15 @@ struct LibrariesView: View {
             }
             .navigationTitle("Libraries")
             .navigationDestination(for: LibrarySummary.self) { LibraryScreen(summary: $0) }
+            .navigationDestination(isPresented: $debugSend) { SendView() }
             .toolbar {
+                if app.info?.inbox == true {
+                    ToolbarItem(placement: .topBarLeading) {
+                        NavigationLink { SendView() } label: {
+                            Label("Send to Mac", systemImage: "square.and.arrow.up.on.square")
+                        }
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         if let a = app.address { Text(a) }
@@ -53,6 +62,7 @@ struct LibrariesView: View {
         do {
             libraries = try await api.libraries()
             error = nil
+            await app.refreshInfo()     // whether the Mac takes photos sent from here
             if DebugLaunch.openLibrary, path.isEmpty, let first = libraries.first { path = [first] }
             if DebugLaunch.openLibrary, path.isEmpty, let first = libraries.first { path = [first] }
         } catch APIError.needsPassword {

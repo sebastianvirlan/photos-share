@@ -22,6 +22,8 @@ enum DebugLaunch {
     static var tab: String? { env["PS_TAB"] }
     /// Opens the Hidden album from Albums.
     static var hidden: Bool { env["PS_HIDDEN"] != nil }
+    /// Opens Send to Mac; PS_SEND=all also selects everything not on the Mac and sends it.
+    static var send: String? { env["PS_SEND"] }
     /// Opens this album folder from Albums.
     static var folder: String? { env["PS_FOLDER"] }
     /// years | months | all
@@ -46,6 +48,7 @@ enum DebugLaunch {
     static let openLibrary = false
     static let tab: String? = nil
     static let hidden = false
+    static let send: String? = nil
     static let folder: String? = nil
     static let zoom: String? = nil
     static let month: String? = nil
