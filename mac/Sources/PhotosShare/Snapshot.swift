@@ -84,7 +84,7 @@ enum Snapshot {
         let dup = DuplicatesModel()
         render(DuplicatesView(model: dup).frame(width: 960, height: 640), to: dir, name: "duplicates-empty")
         let dupLoaded = DuplicatesModel()
-        dupLoaded.showForSnapshot(dupSample, library: URL(fileURLWithPath: "/Volumes/HDD/Seb&Mariana.photoslibrary"), system: false)
+        dupLoaded.showForSnapshot(dupSample, library: URL(fileURLWithPath: "/Volumes/HDD/Main Library.photoslibrary"), system: false)
         render(DuplicatesView(model: dupLoaded).frame(width: 1000, height: 700), to: dir, name: "duplicates-results")
         // The list scrolls (which ImageRenderer can't draw): the tiles on their own.
         render(VStack(alignment: .leading, spacing: 16) {

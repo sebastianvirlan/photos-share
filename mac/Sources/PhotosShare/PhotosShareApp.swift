@@ -143,7 +143,7 @@ enum WindowSnapshot {
             FileManager.default.createFile(atPath: url.appendingPathComponent("database/Photos.sqlite").path, contents: Data())
             return url.path
         }
-        let dest = "Seb&Mariana"
+        let dest = "Main Library"
         let day: TimeInterval = 86400
         OverviewModel.shared.showForSnapshot(dest: URL(fileURLWithPath: lib(dest)), entries: [
             .init(path: lib("iPhone 13 Backup"), checked: Date().addingTimeInterval(-2 * day),
@@ -161,17 +161,18 @@ enum WindowSnapshot {
                     inside: [String]) -> AcrossLibrary {
             .init(name: name, path: "/Volumes/Drive/Photolibraries/\(name).photoslibrary", total: total,
                   pictures: total - copies, within_copies: copies, unique: unique, shared: total - copies - unique,
-                  edited_here: edited, shared_with: with, contained_in: inside, is_system: name == "Seb&Mariana")
+                  edited_here: edited, shared_with: with, contained_in: inside, is_system: name == "Main Library",
+                  pending: name == "Wedding" ? 12 : 0)
         }
         AcrossModel.shared.showForSnapshot(AcrossReport(libraries: [
-            across("Seb&Mariana", total: 48_210, unique: 30_114, edited: 0, copies: 212,
+            across("Main Library", total: 48_210, unique: 30_114, edited: 0, copies: 212,
                    with: [share("iPhone 13 Backup", 11_640), share("Trips", 3_002), share("Wedding", 2_461)], inside: []),
             across("iPhone 13 Backup", total: 11_873, unique: 0, edited: 0, copies: 233,
-                   with: [share("Seb&Mariana", 11_640), share("Trips", 2_100)], inside: ["Seb&Mariana"]),
+                   with: [share("Main Library", 11_640), share("Trips", 2_100)], inside: ["Main Library"]),
             across("Trips", total: 4_210, unique: 1_193, edited: 12, copies: 0,
-                   with: [share("Seb&Mariana", 3_002), share("iPhone 13 Backup", 2_100)], inside: []),
+                   with: [share("Main Library", 3_002), share("iPhone 13 Backup", 2_100)], inside: []),
             across("Wedding", total: 2_480, unique: 0, edited: 19, copies: 0,
-                   with: [share("Seb&Mariana", 2_461)], inside: []),
+                   with: [share("Main Library", 2_461)], inside: []),
         ], groups: {
             func copy(_ lib: String, _ n: Int, edited: Bool = false, marked: Bool = false) -> AcrossCopy {
                 .init(library: lib, path: "/Volumes/Drive/Photolibraries/\(lib).photoslibrary", uuid: "\(lib)-\(n)",
@@ -182,10 +183,10 @@ enum WindowSnapshot {
                 let keep = copies.first(where: { $0.edited && !$0.marked }) ?? copies.first { !$0.marked }!
                 return .init(copies: copies, keep: [keep.path, keep.uuid], how: "fingerprint")
             }
-            return [group([copy("Seb&Mariana", 1), copy("iPhone 13 Backup", 1), copy("Trips", 1)]),
-                    group([copy("Seb&Mariana", 2), copy("Wedding", 2, edited: true)]),
-                    group([copy("Seb&Mariana", 3, marked: true), copy("iPhone 13 Backup", 3)])]
-        }(), distinct: 50_012, in_several: 14_800, total: 66_773))
+            return [group([copy("Main Library", 1), copy("iPhone 13 Backup", 1), copy("Trips", 1)]),
+                    group([copy("Main Library", 2), copy("Wedding", 2, edited: true)]),
+                    group([copy("1st June 2024", 3), copy("iPhone 13 Backup", 3)])]
+        }(), distinct: 50_012, in_several: 14_800, total: 66_773, pending: 12))
 
         // Only the tools asked for; the iPhone tab never (it shows a real phone's photos).
         let only = ProcessInfo.processInfo.environment["PS_WINDOW_TOOLS"]?.split(separator: ",").map(String.init)

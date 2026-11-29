@@ -86,8 +86,14 @@ def _index(libraries) -> dict:
 
 
 def analyse(libraries: list[tuple[str, list]]) -> dict:
-    """`libraries`: (name, photos) for each library, photos as `Photo` (or plain Items)."""
+    """`libraries`: (name, photos) for each library, photos as `Photo` (or plain Items).
+
+    Photos already marked for removal (in a "safe to delete" album) count as gone: a removal
+    shows in every library straight away, not only once you've deleted them in Photos. Each
+    library says how many are waiting (`pending`)."""
     libraries = [(n, [p if isinstance(p, Photo) else Photo(p) for p in ps]) for n, ps in libraries]
+    pending = [sum(ph.marked for ph in ps) for _, ps in libraries]
+    libraries = [(n, [ph for ph in ps if not ph.marked]) for n, ps in libraries]
     where = _index(libraries)
     n = len(libraries)
     out = []
@@ -118,6 +124,7 @@ def analyse(libraries: list[tuple[str, list]]) -> dict:
         out.append({
             "name": name,
             "total": len(photos),
+            "pending": pending[i],
             "pictures": len(keys),
             "within_copies": len(photos) - len(keys),     # the same picture twice in this library
             "unique": len(unique),
@@ -138,7 +145,7 @@ def analyse(libraries: list[tuple[str, list]]) -> dict:
         groups.append({"copies": copies, "keep": suggest(copies, libraries), "how": _how(key(k))})
     groups.sort(key=lambda g: max(ph.item.date for _, ph in g["copies"]), reverse=True)
     return {"libraries": out, "distinct": len(where), "in_several": len(groups), "groups": groups,
-            "total": sum(len(photos) for _, photos in libraries)}
+            "total": sum(len(photos) for _, photos in libraries), "pending": sum(pending)}
 
 
 def suggest(copies: list[tuple[int, Photo]], libraries) -> tuple[int, Photo]:
@@ -185,6 +192,21 @@ def resolve(libraries: list[tuple[str, list[Photo]]], paths: list[Path], decisio
     return dict(go), skipped
 
 
+def after(libraries: list[tuple[str, list[Photo]]], removed: dict[int, list[dedupe.Item]],
+          marked: set[int]) -> list[tuple[str, list[Photo]]]:
+    """The libraries as they are once `removed` is done: copies put in an album (libraries in
+    `marked`) are marked for removal; copies deleted (the System Photo Library) are gone."""
+    out = []
+    for i, (name, photos) in enumerate(libraries):
+        gone = {it.uuid for it in removed.get(i, [])}
+        if i in marked:
+            photos = [Photo(ph.item, True) if ph.item.uuid in gone else ph for ph in photos]
+        else:
+            photos = [ph for ph in photos if ph.item.uuid not in gone]
+        out.append((name, photos))
+    return out
+
+
 def expand(paths: list[Path]) -> list[Path]:
     """Libraries given directly, and every library inside a given folder (sorted), once each."""
     found: list[Path] = []
@@ -218,7 +240,7 @@ def to_json(result: dict, paths: list[Path]) -> dict:
                "keep": [str(paths[g["keep"][0]]), g["keep"][1].item.uuid], "how": g["how"]}
               for g in result["groups"]]
     return {"libraries": libs, "groups": groups, "distinct": result["distinct"],
-            "in_several": result["in_several"], "total": result["total"]}
+            "in_several": result["in_several"], "total": result["total"], "pending": result["pending"]}
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -310,6 +332,12 @@ def apply(args, paths: list[Path], loaded, decisions: list[dict], fail) -> None:
             problems.append(f"“{lib.stem}”: {e}")
     if problems:
         out["problems"] = problems
+    # Where things stand now, for every library, without reading them all again. The System
+    # Photo Library's copies are counted as deleted: the Mac app deletes them next, and reads
+    # everything again if that doesn't happen.
+    marked_ok = {i for i in go if paths[i].stem in out["marked"]}
+    done = {i: items for i, items in go.items() if i in marked_ok or paths[i] == system}
+    out["report"] = to_json(analyse(after(loaded, done, marked_ok)), paths)
     if args.json:
         print(json.dumps(out), flush=True)
         return

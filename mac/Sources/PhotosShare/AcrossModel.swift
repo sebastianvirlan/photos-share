@@ -16,6 +16,8 @@ struct AcrossLibrary: Codable, Identifiable, Hashable {
     let shared_with: [Share]
     let contained_in: [String]
     let is_system: Bool
+    /// Copies marked to delete (in a "safe to delete" album), counted as gone already.
+    let pending: Int?
     var id: String { path }
 }
 
@@ -57,11 +59,13 @@ struct AcrossReport: Codable {
     let distinct: Int
     let in_several: Int
     let total: Int
+    let pending: Int?
 }
 
-/// Duplicates across libraries: which photos several libraries share, which exist in only one,
-/// and which libraries are wholly inside another; and keeping each shared picture in the
-/// library you choose (photos-across checks every removal again first).
+/// Duplicates across libraries: a summary per library, and every picture found in more than one
+/// library with its copies, keeping each in the library you choose (photos-across checks every
+/// removal again first). Copies marked to delete count as gone, so a removal shows in every
+/// library at once.
 @MainActor @Observable
 final class AcrossModel {
     static let shared = AcrossModel()
@@ -73,40 +77,65 @@ final class AcrossModel {
     }
     private(set) var state: State = .idle
     private(set) var report: AcrossReport?
-    var selected: AcrossLibrary.ID?
-    /// The copy you chose to keep, by group (index in the report); the suggestion otherwise.
+    /// The copy you chose to keep, by picture (index in the report); the suggestion otherwise.
     var keeps: [Int: AcrossCopy.ID] = [:]
-    /// Groups ticked for resolving.
-    var chosen: Set<Int> = []
+    /// Pictures you unticked: left alone.
+    var skipped: Set<Int> = []
+    /// Only pictures with a copy in this library (path); nil = all.
+    var showLibrary: String? { didSet { untickHidden() } }
+    /// Only pictures whose copies are identical (the same original, none edited).
+    var exactOnly: Bool = UserDefaults.standard.object(forKey: "acrossExactOnly") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(exactOnly, forKey: "acrossExactOnly"); untickHidden() }
+    }
     /// The last result.
     var message: (ok: Bool, text: String)?
+
+    /// The pictures listed.
+    var shown: [Int] {
+        guard let r = report else { return [] }
+        return r.groups.indices.filter { g in
+            (!exactOnly || r.groups[g].exact)
+                && (showLibrary == nil || r.groups[g].copies.contains { $0.path == showLibrary })
+        }
+    }
+
+    /// Hidden pictures don't count as unticked either: they're simply not acted on.
+    private func untickHidden() { skipped.formIntersection(shown) }
 
     func keep(_ g: Int) -> AcrossCopy.ID? {
         keeps[g] ?? report.map { $0.groups[g].suggested }
     }
 
-    /// Choose the copy to keep (which also ticks the group).
-    func choose(_ copy: AcrossCopy, in g: Int) {
-        guard !copy.marked else { return }
-        keeps[g] = copy.id
-        chosen.insert(g)
+    func isIncluded(_ g: Int) -> Bool { !skipped.contains(g) }
+
+    func setIncluded(_ g: Int, _ on: Bool) {
+        if on { skipped.remove(g) } else { skipped.insert(g) }
     }
 
-    /// Keep every picture in `library` that has a copy there (ticking those groups).
-    func keepAll(in library: AcrossLibrary, among groups: [Int]) {
+    /// Keep this copy (and include the picture).
+    func choose(_ copy: AcrossCopy, in g: Int) {
+        keeps[g] = copy.id
+        skipped.remove(g)
+    }
+
+    /// Keep every listed picture in `library`, where it has a copy there.
+    func keepAll(in library: AcrossLibrary) {
         guard let r = report else { return }
-        for g in groups {
-            let copies = r.groups[g].copies.filter { $0.path == library.path && !$0.marked }
+        for g in shown {
+            let copies = r.groups[g].copies.filter { $0.path == library.path }
             guard let c = copies.first(where: \.edited) ?? copies.first else { continue }
             keeps[g] = c.id
-            chosen.insert(g)
+            skipped.remove(g)
         }
     }
 
-    /// Copies that would be removed: every copy of a ticked group except the one kept.
+    /// The pictures acted on: listed and ticked.
+    private var acting: [Int] { shown.filter(isIncluded) }
+
+    /// Copies that would be removed: every copy of those pictures except the one kept.
     var removals: Int {
         guard let r = report else { return 0 }
-        return chosen.reduce(0) { n, g in n + r.groups[g].copies.filter { $0.id != keep(g) }.count }
+        return acting.reduce(0) { n, g in n + r.groups[g].copies.filter { $0.id != keep(g) }.count }
     }
 
     struct Progress: Equatable { var phase = ""; var done = 0; var total = 0; var library = ""; var index = 0; var count = 0 }
@@ -145,12 +174,7 @@ final class AcrossModel {
             do {
                 let data = try await run(paths + ["--json", "--progress"])
                 let r = try JSONDecoder().decode(AcrossReport.self, from: data)
-                report = r
-                if selected == nil || !r.libraries.contains(where: { $0.id == self.selected }) {
-                    selected = r.libraries.first?.id
-                }
-                keeps = [:]
-                chosen = []
+                show(r)
                 state = .ready
             } catch is Cancelled {
                 state = report == nil ? .idle : .ready
@@ -160,13 +184,14 @@ final class AcrossModel {
         }
     }
 
-    /// Removes every copy of the ticked pictures except the one kept. photos-across reads every
-    /// library again and keeps any copy that no longer checks out; System Photo Library copies
-    /// are deleted here (macOS asks; Recently Deleted for 30 days), other libraries' go in an
-    /// album there to delete in Photos.
+    /// Removes every copy of the listed, ticked pictures except the one kept. photos-across
+    /// reads every library again and keeps any copy that no longer checks out; System Photo
+    /// Library copies are deleted here (macOS asks; Recently Deleted for 30 days), other
+    /// libraries' go in an album there to delete in Photos. It sends back where every library
+    /// stands afterwards, so all of them update at once.
     func resolve() {
-        guard !isBusy, let r = report, !chosen.isEmpty else { return }
-        let decisions: [[String: Any]] = chosen.sorted().compactMap { g in
+        guard !isBusy, let r = report, removals > 0 else { return }
+        let decisions: [[String: Any]] = acting.compactMap { g in
             guard let keepID = keep(g), let kept = r.groups[g].copies.first(where: { $0.id == keepID }) else { return nil }
             return ["keep": [kept.path, kept.uuid],
                     "remove": r.groups[g].copies.filter { $0.id != keepID }.map { [$0.path, $0.uuid] }]
@@ -180,6 +205,8 @@ final class AcrossModel {
                 try JSONSerialization.data(withJSONObject: decisions).write(to: file)
                 let data = try await run(paths + ["--resolve", file.path, "--json", "--yes", "--progress"])
                 let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+                let after = (obj["report"]).flatMap { try? JSONSerialization.data(withJSONObject: $0) }
+                    .flatMap { try? JSONDecoder().decode(AcrossReport.self, from: $0) }
                 var parts: [String] = []
                 for (name, n) in (obj["marked"] as? [String: Int] ?? [:]).sorted(by: { $0.key < $1.key }) {
                     parts.append("\(n) put in the album “Also in other libraries – safe to delete” in “\(name)” (delete them there in Photos)")
@@ -189,7 +216,15 @@ final class AcrossModel {
                         guard let u = d["uuid"] as? String, let t = d["date"] as? String else { return nil }
                         return (u, t)
                     }
-                    try await PhotoKitDelete.delete(items)
+                    do {
+                        try await PhotoKitDelete.delete(items)
+                    } catch {
+                        // The report counted them as deleted: read everything again instead.
+                        message = (false, error.localizedDescription + " " + parts.joined(separator: "; "))
+                        state = .ready
+                        compare()
+                        return
+                    }
                     parts.append("\(items.count) deleted from “\(obj["delete_library"] as? String ?? "")” (in Recently Deleted for 30 days)")
                 }
                 let skipped = (obj["skipped"] as? [[String: Any]])?.count ?? 0
@@ -197,12 +232,23 @@ final class AcrossModel {
                 let problems = obj["problems"] as? [String] ?? []
                 message = (problems.isEmpty, (parts.isEmpty ? "Nothing was removed." : parts.joined(separator: "; ") + ".")
                            + (problems.isEmpty ? "" : " " + problems.joined(separator: " ")))
+                if let after { show(after) }
+                state = .ready
+                if after == nil { compare() }       // an older photos-across: read everything again
             } catch {
                 message = (false, error.localizedDescription)
+                state = .ready
+                compare()       // whatever happened, show where things stand now
             }
-            state = report == nil ? .idle : .ready
-            compare()       // show where things stand now
         }
+    }
+
+    /// A new report: choices made on the old one no longer apply.
+    private func show(_ r: AcrossReport) {
+        report = r
+        keeps = [:]
+        skipped = []
+        if let lib = showLibrary, !r.libraries.contains(where: { $0.path == lib }) { showLibrary = nil }
     }
 
     private struct Cancelled: Error {}
@@ -246,48 +292,9 @@ final class AcrossModel {
         }
     }
 
-    // MARK: - Acting on what was found (each opens the tool that does it, filled in)
-
-    /// Import, from this library into another, showing only what that one doesn't have yet.
-    /// Hidden photos are included: they count here too.
-    func openImport(from lib: AcrossLibrary, into dest: AcrossLibrary) {
-        let importer = ImportModel.shared
-        AppNavigation.shared.tool = .importer
-        guard !importer.busy else { return }
-        importer.source = URL(fileURLWithPath: lib.path)
-        importer.dest = URL(fileURLWithPath: dest.path)
-        importer.onlyNew = true
-        importer.includeHidden = true
-        Task { await importer.load() }
-    }
-
-    /// Clean Up, this library against one that holds it: it compares again (checking every
-    /// file) before offering to remove anything.
-    func openCleanUp(_ lib: AcrossLibrary, against dest: AcrossLibrary) {
-        let cleanup = CleanupModel.shared
-        AppNavigation.shared.tool = .cleanup
-        switch cleanup.state {
-        case .acting, .comparing: return
-        default: break
-        }
-        cleanup.prepare(source: URL(fileURLWithPath: lib.path), dest: URL(fileURLWithPath: dest.path))
-        Task { await cleanup.compare() }
-    }
-
-    /// Find Duplicates on this library, for the copies inside it.
-    func openDuplicates(_ lib: AcrossLibrary) {
-        let duplicates = DuplicatesModel.shared
-        AppNavigation.shared.tool = .duplicates
-        guard duplicates.state != .scanning, duplicates.state != .working else { return }
-        duplicates.library = URL(fileURLWithPath: lib.path)
-        duplicates.includeHidden = true
-        duplicates.scan()
-    }
-
     /// For `--snapshot` renders only.
     func showForSnapshot(_ r: AcrossReport) {
         report = r
-        selected = r.libraries.first?.id
         state = .ready
     }
 }

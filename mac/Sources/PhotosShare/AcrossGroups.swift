@@ -1,112 +1,94 @@
 import SwiftUI
 
-/// The pictures in more than one library, each with its copies: click the copy to keep, tick
-/// the picture, and Remove takes the other copies away.
-struct PicturesInSeveral: View {
-    let model: AcrossModel
-    let lib: AcrossLibrary
-    @State private var showAll = false
-    @AppStorage("acrossExactOnly") private var exactOnly = true
-
-    /// The pictures shown: only these can be ticked, so Remove never acts on hidden ones.
-    private func shown(_ r: AcrossReport) -> [Int] {
-        r.groups.indices.filter { g in
-            (showAll || r.groups[g].copies.contains { $0.path == lib.path }) && (!exactOnly || r.groups[g].exact)
-        }
-    }
-
-    private func untickHidden() {
-        guard let r = model.report else { return }
-        model.chosen.formIntersection(shown(r))
-    }
+/// Every picture found in more than one library, one row each: its copies side by side, the one
+/// kept marked. Click a copy to keep that one; untick a row to leave the picture alone.
+struct PictureList: View {
+    @Bindable var model: AcrossModel
+    let report: AcrossReport
 
     var body: some View {
-        if let r = model.report, !r.groups.isEmpty {
-            let shown = shown(r)
-            content(r, shown)
-                .onChange(of: exactOnly) { untickHidden() }
-                .onChange(of: showAll) { untickHidden() }
-                .onChange(of: lib.id) { untickHidden() }
-        }
-    }
-
-    private func content(_ r: AcrossReport, _ shown: [Int]) -> some View {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 12) {
-                    Text("In more than one library (\(shown.count.formatted()))")
-                        .font(.subheadline.weight(.semibold))
-                        .fixedSize()
-                    Picker("Show", selection: $showAll) {
-                        Text("With “\(lib.name)”").tag(false)
-                        Text("All").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .fixedSize()
-                    Toggle("Exact copies only", isOn: $exactOnly)
-                        .toggleStyle(.checkbox)
-                        .help("The same original file in each library, with no copy edited. Off: also pictures edited in one library, and ones matched by name, size and date.")
-                        .fixedSize()
-                    Spacer()
+        let shown = model.shown
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 14) {
+                Text("In more than one library (\(shown.count.formatted()))")
+                    .font(.headline).fixedSize()
+                Picker("Show", selection: $model.showLibrary) {
+                    Text("All libraries").tag(String?.none)
+                    Divider()
+                    ForEach(report.libraries) { lib in Text(lib.name).tag(String?.some(lib.path)) }
                 }
-                HStack(spacing: 12) {
-                    let present = r.libraries.filter { l in shown.contains { g in r.groups[g].copies.contains { $0.path == l.path } } }
-                    Menu("Keep All In") {
-                        ForEach(present) { l in
-                            Button(l.name) { model.keepAll(in: l, among: shown) }
-                        }
-                    }
+                .fixedSize()
+                Toggle("Exact copies only", isOn: $model.exactOnly)
+                    .toggleStyle(.checkbox)
                     .fixedSize()
-                    .help("Keep every picture shown here in this library (where it has a copy), and tick them.")
-                    Button("Select All") { model.chosen.formUnion(shown) }
-                    Button("Select None") { model.chosen.subtract(shown) }
+                    .help("The same original file in each library, with no copy edited. Off: also pictures edited in one library, and ones matched by name, size and date.")
+                Spacer()
+                Menu("Keep All In") {
+                    ForEach(report.libraries.filter { lib in shown.contains { g in
+                        report.groups[g].copies.contains { $0.path == lib.path } } }) { lib in
+                        Button(lib.name) { model.keepAll(in: lib) }
+                    }
                 }
-                if shown.isEmpty {
-                    Text(exactOnly ? "No exact copies to show. Turn off “Exact copies only” to see the rest."
-                         : "“\(lib.name)” shares no pictures with the other libraries.")
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text("Click the copy to keep, tick the pictures to tidy, then Remove at the bottom.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    LazyVStack(alignment: .leading, spacing: 10) {
+                .fixedSize()
+                .disabled(shown.isEmpty)
+                .help("Keep every picture listed in this library, where it has a copy.")
+            }
+            .padding(.horizontal, 24).padding(.vertical, 10)
+            Divider()
+            if shown.isEmpty {
+                ContentUnavailableView(report.groups.isEmpty ? "No picture is in more than one library"
+                                       : "Nothing to show",
+                                       systemImage: "checkmark.circle",
+                                       description: Text(report.groups.isEmpty ? "Every picture is in one library only."
+                                                         : "Change what’s shown above to see the rest."))
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(shown, id: \.self) { g in
-                            AcrossGroupCard(model: model, index: g, group: r.groups[g])
+                            PictureRow(model: model, index: g, group: report.groups[g])
+                            Divider()
                         }
                     }
+                    .padding(.horizontal, 24)
                 }
             }
+        }
     }
 }
 
-private struct AcrossGroupCard: View {
+private struct PictureRow: View {
     let model: AcrossModel
     let index: Int
     let group: AcrossGroup
 
     var body: some View {
-        let chosen = model.chosen.contains(index)
+        let included = model.isIncluded(index)
         let keep = model.keep(index)
-        VStack(alignment: .leading, spacing: 8) {
-            Toggle(isOn: Binding(get: { chosen },
-                                 set: { if $0 { model.chosen.insert(index) } else { model.chosen.remove(index) } })) {
-                Text(Set(group.copies.map(\.library)).sorted().joined(separator: " · ")).font(.headline)
+        let first = group.copies[0]
+        HStack(alignment: .top, spacing: 14) {
+            Toggle("", isOn: Binding(get: { included }, set: { model.setIncluded(index, $0) }))
+                .toggleStyle(.checkbox)
+                .labelsHidden()
+                .padding(.top, 40)
+                .help(included ? "Untick to leave this picture alone" : "Tick to keep only the chosen copy")
+            VStack(alignment: .leading, spacing: 3) {
+                Text(first.name ?? first.uuid).font(.callout.weight(.medium)).lineLimit(1)
+                Text(String(first.date.prefix(16)).replacingOccurrences(of: "T", with: " "))
+                    .font(.caption).foregroundStyle(.secondary)
+                Text(group.kind).font(.caption).foregroundStyle(group.exact ? Color.secondary : Color.orange)
             }
-            .toggleStyle(.checkbox)
-            Text(group.kind).font(.caption).foregroundStyle(group.exact ? Color.secondary : Color.orange)
-            ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: 12) {
-                    ForEach(group.copies) { c in
-                        AcrossCopyTile(copy: c, keep: c.id == keep, removing: chosen && c.id != keep)
-                            .onTapGesture { model.choose(c, in: index) }
-                    }
+            .frame(width: 190, alignment: .leading)
+            .padding(.top, 4)
+            HStack(alignment: .top, spacing: 10) {
+                ForEach(group.copies) { c in
+                    AcrossCopyTile(copy: c, keep: c.id == keep, removing: included && c.id != keep)
+                        .onTapGesture { model.choose(c, in: index) }
                 }
-                .padding(.bottom, 4)
             }
+            Spacer(minLength: 0)
         }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 10).fill(.quaternary.opacity(chosen ? 0.7 : 0.35)))
-        .overlay(RoundedRectangle(cornerRadius: 10)
-            .strokeBorder(chosen ? Color.accentColor.opacity(0.6) : .clear, lineWidth: 1.5))
+        .padding(.vertical, 10)
+        .opacity(included ? 1 : 0.6)
     }
 }
 
@@ -114,14 +96,14 @@ private struct AcrossCopyTile: View {
     let copy: AcrossCopy
     let keep: Bool
     let removing: Bool
-    private let size: CGFloat = 120
+    private let size: CGFloat = 96
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Thumbnail(path: copy.thumb, maxPixels: 260)
+            Thumbnail(path: copy.thumb, maxPixels: 220)
                 .frame(width: size, height: size)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
-                .opacity(removing ? 0.55 : 1)
+                .opacity(removing ? 0.5 : 1)
                 .overlay(alignment: .topLeading) {
                     if keep {
                         tag("Keep", "checkmark.circle.fill", .green)
@@ -140,17 +122,10 @@ private struct AcrossCopyTile: View {
                 .overlay(RoundedRectangle(cornerRadius: 8)
                     .strokeBorder(keep ? Color.green : .clear, lineWidth: 3))
             Text(copy.library).font(.caption.weight(.semibold)).lineLimit(1)
-            Text(copy.name ?? copy.uuid).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-            Text(String(copy.date.prefix(16)).replacingOccurrences(of: "T", with: " "))
-                .font(.caption2).foregroundStyle(.secondary)
-            if copy.marked {
-                Text("Already marked to delete").font(.caption2).foregroundStyle(.orange)
-            }
         }
         .frame(width: size, alignment: .leading)
         .contentShape(Rectangle())
-        .help(copy.marked ? "This copy is in a “safe to delete” album already, so it can’t be the one kept."
-              : "Click to keep this copy (in “\(copy.library)”)")
+        .help("Click to keep the copy in “\(copy.library)”")
     }
 
     private func tag(_ text: String, _ symbol: String, _ color: Color) -> some View {
