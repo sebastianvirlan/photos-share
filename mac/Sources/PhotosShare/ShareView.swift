@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 import SwiftUI
 
 struct ShareView: View {
@@ -51,6 +52,31 @@ struct ShareView: View {
                 Toggle("Keep this Mac awake while sharing", isOn: $model.keepAwake)
             }
             .disabled(model.isActive)
+
+            Section("When this Mac starts") {
+                Toggle(isOn: Binding(get: { model.openAtLogin }, set: { model.setOpenAtLogin($0) })) {
+                    Text("Open Photos Share at login")
+                    Text("Photos sent from the iPhone app are added whenever the app is open.")
+                }
+                Toggle(isOn: $model.startOnLaunch) {
+                    Text("Start sharing when Photos Share opens")
+                    Text("Waits for the library’s drive to connect, for up to three minutes.")
+                }
+                .disabled(model.path == nil)
+                Toggle("Show sharing in the menu bar", isOn: $model.showInMenuBar)
+                if model.openAtLoginStatus == .requiresApproval {
+                    LabeledContent {
+                        Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }
+                    } label: {
+                        Text("Allow Photos Share in System Settings → General → Login Items.")
+                            .foregroundStyle(.orange)
+                    }
+                }
+                if let problem = model.loginItemProblem {
+                    Text(problem).font(.caption).foregroundStyle(.red)
+                }
+            }
+            .onAppear { model.refreshLoginItem() }
 
             if model.needsPassword {
                 Section("Password for viewers") {

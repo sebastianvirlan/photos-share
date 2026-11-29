@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Observation
+import ServiceManagement
 
 enum AccessMode: String, CaseIterable, Identifiable {
     case local, tailscale, funnel
@@ -38,6 +39,10 @@ final class ShareModel {
     var requirePassword: Bool { didSet { defaults.set(requirePassword, forKey: "requirePassword") } }
     var keepAwake: Bool { didSet { defaults.set(keepAwake, forKey: "keepAwake") } }
     var port: Int { didSet { defaults.set(port, forKey: "port") } }
+    /// Start sharing as soon as the app opens (with "Open at login": whenever the Mac starts).
+    var startOnLaunch: Bool { didSet { defaults.set(startOnLaunch, forKey: "startOnLaunch") } }
+    /// Sharing's status and controls in the menu bar.
+    var showInMenuBar: Bool { didSet { defaults.set(showInMenuBar, forKey: "showInMenuBar") } }
 
     private(set) var state: State = .stopped
     private(set) var log: [String] = []
@@ -60,6 +65,49 @@ final class ShareModel {
         requirePassword = defaults.bool(forKey: "requirePassword")
         keepAwake = defaults.object(forKey: "keepAwake") as? Bool ?? true
         port = defaults.object(forKey: "port") as? Int ?? 8080
+        startOnLaunch = defaults.bool(forKey: "startOnLaunch")
+        showInMenuBar = defaults.object(forKey: "showInMenuBar") as? Bool ?? true
+        openAtLoginStatus = SMAppService.mainApp.status
+    }
+
+    // MARK: - Opening at login
+
+    private(set) var openAtLoginStatus: SMAppService.Status
+    var openAtLogin: Bool { openAtLoginStatus == .enabled || openAtLoginStatus == .requiresApproval }
+    private(set) var loginItemProblem: String?
+
+    /// Adds or removes Photos Share in System Settings → General → Login Items.
+    func setOpenAtLogin(_ on: Bool) {
+        loginItemProblem = nil
+        do {
+            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+        } catch {
+            loginItemProblem = "macOS didn’t allow it: \(error.localizedDescription)"
+        }
+        openAtLoginStatus = SMAppService.mainApp.status
+    }
+
+    func refreshLoginItem() { openAtLoginStatus = SMAppService.mainApp.status }
+
+    /// At launch: the library may be on a drive that mounts a little after login, so wait for
+    /// it (up to three minutes) before starting.
+    func startWhenReady() {
+        guard startOnLaunch, !isActive, let path else { return }
+        waiting = Task {
+            let deadline = Date().addingTimeInterval(180)
+            while !FileManager.default.fileExists(atPath: path) && Date() < deadline {
+                state = .starting
+                try? await Task.sleep(for: .seconds(5))
+                if Task.isCancelled { return }
+            }
+            waiting = nil
+            if state == .starting && process == nil { state = .stopped }
+            guard FileManager.default.fileExists(atPath: path) else {
+                state = .failed("“\(URL(fileURLWithPath: path).lastPathComponent)” wasn’t found, so sharing didn’t start. Is its drive connected?")
+                return
+            }
+            start()
+        }
     }
 
     func savePassword(_ value: String) { Keychain.setPassword(value) }
@@ -115,7 +163,15 @@ final class ShareModel {
         }
     }
 
+    private var waiting: Task<Void, Never>?
+
     func stop() {
+        if let waiting {     // still waiting for the drive: just don't start
+            waiting.cancel()
+            self.waiting = nil
+            state = .stopped
+            return
+        }
         process?.interrupt()  // SIGINT: the tool closes Funnel / keep-awake, then exits
     }
 

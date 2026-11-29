@@ -207,27 +207,45 @@ final class CleanupModel {
         return outcome
     }
 
-    /// Runs photos-dedupe, following its progress lines; the last other line is the result.
     private func dedupe(_ args: [String]) async throws -> CleanupReport {
         progress = Progress()
-        return try await withCheckedThrowingContinuation { cont in
+        defer { process = nil }
+        let r = try await DedupeRun.report(args, progress: { [weak self] in self?.progress = $0 },
+                                           started: { [weak self] in self?.process = $0 })
+        OverviewModel.shared.record(r)      // keeps the Overview up to date for this pair
+        return r
+    }
+
+    /// For `--snapshot` renders only.
+    func showProgressForSnapshot(_ p: Progress) {
+        state = .comparing; progress = p
+    }
+}
+
+/// Runs photos-dedupe, following its progress lines; the last other line is the result.
+/// Shared by Clean Up and the Overview.
+@MainActor
+enum DedupeRun {
+    static func report(_ args: [String],
+                       progress: @escaping @MainActor (CleanupModel.Progress) -> Void,
+                       started: @escaping @MainActor (Process) -> Void) async throws -> CleanupReport {
+        try await withCheckedThrowingContinuation { cont in
             var result: Data?
             do {
-                process = try Tools.stream("photos-dedupe", args + ["--progress"],
-                    onLine: { [weak self] line in
+                let p = try Tools.stream("photos-dedupe", args + ["--progress"],
+                    onLine: { line in
                         guard let data = line.data(using: .utf8),
                               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
                         if obj["event"] as? String == "progress" {
-                            self?.progress = Progress(phase: obj["phase"] as? String ?? "",
-                                                      done: obj["done"] as? Int ?? 0,
-                                                      total: obj["total"] as? Int ?? 0,
-                                                      library: obj["library"] as? String ?? "")
+                            progress(.init(phase: obj["phase"] as? String ?? "",
+                                           done: obj["done"] as? Int ?? 0,
+                                           total: obj["total"] as? Int ?? 0,
+                                           library: obj["library"] as? String ?? ""))
                         } else {
                             result = data
                         }
                     },
-                    onExit: { [weak self] code, stderr in
-                        self?.process = nil
+                    onExit: { code, stderr in
                         if let result, let obj = try? JSONSerialization.jsonObject(with: result) as? [String: Any],
                            let e = obj["error"] as? String {
                             return cont.resume(throwing: CleanupFailure(e))
@@ -243,15 +261,11 @@ final class CleanupModel {
                             cont.resume(throwing: CleanupFailure("Unexpected output from photos-dedupe: \(error.localizedDescription)"))
                         }
                     })
+                started(p)
             } catch {
                 cont.resume(throwing: error)
             }
         }
-    }
-
-    /// For `--snapshot` renders only.
-    func showProgressForSnapshot(_ p: Progress) {
-        state = .comparing; progress = p
     }
 }
 

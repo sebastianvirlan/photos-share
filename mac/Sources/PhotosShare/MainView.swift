@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum Tool: String, CaseIterable, Identifiable {
-    case iphone, importer, cleanup, duplicates, share
+    case iphone, overview, importer, cleanup, duplicates, share
     var id: String { rawValue }
 
     var title: String {
@@ -9,6 +9,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .share: "Sharing"
         case .importer: "Import"
         case .iphone: "iPhone"
+        case .overview: "Overview"
         case .cleanup: "Clean Up"
         case .duplicates: "Find Duplicates"
         }
@@ -19,6 +20,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .share: "Your libraries as a website"
         case .importer: "Copy photos between libraries"
         case .iphone: "Import from an iPhone over USB"
+        case .overview: "Where each library is up to"
         case .cleanup: "Remove what’s safely imported"
         case .duplicates: "Merge copies in one library"
         }
@@ -29,6 +31,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .share: "globe"
         case .importer: "square.and.arrow.down.on.square"
         case .iphone: "iphone"
+        case .overview: "list.bullet.rectangle"
         case .cleanup: "checkmark.shield"
         case .duplicates: "square.on.square"
         }
@@ -53,6 +56,7 @@ struct MainView: View {
     let share: ShareModel
     let importer: ImportModel
     let iphone: IPhoneModel
+    let overview: OverviewModel
     let cleanup: CleanupModel
     let duplicates: DuplicatesModel
 
@@ -69,6 +73,7 @@ struct MainView: View {
                 page(.share) { ShareView(model: share) }
                 page(.importer) { ImportView(model: importer) }
                 page(.iphone) { IPhoneView(model: iphone) }
+                page(.overview) { OverviewView(model: overview) }
                 page(.cleanup) { CleanupView(model: cleanup) }
                 page(.duplicates) { DuplicatesView(model: duplicates) }
             }
@@ -116,6 +121,11 @@ struct MainView: View {
             case .restricted: return .init(text: "Unlock the iPhone", busy: false, tint: .orange)
             case .noDevice, .failed: return nil
             }
+        case .overview:
+            if let path = overview.checking {
+                return .init(text: "Checking “\(URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent)”…", busy: true)
+            }
+            return nil
         case .cleanup:
             switch cleanup.state {
             case .comparing: return .init(text: "Comparing…", busy: true)
