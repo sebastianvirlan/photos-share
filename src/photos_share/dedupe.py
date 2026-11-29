@@ -21,7 +21,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
-BATCH = 200          # photos added to the album per AppleScript call
+BATCH = 400          # photos added to the album per AppleScript call
 SAMPLE = 15          # missing photos listed in the report
 
 
