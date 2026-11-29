@@ -120,6 +120,44 @@ final class AcrossModel {
         }
     }
 
+    // MARK: - Acting on what was found (each opens the tool that does it, filled in)
+
+    /// Import, from this library into another, showing only what that one doesn't have yet.
+    /// Hidden photos are included: they count here too.
+    func openImport(from lib: AcrossLibrary, into dest: AcrossLibrary) {
+        let importer = ImportModel.shared
+        AppNavigation.shared.tool = .importer
+        guard !importer.busy else { return }
+        importer.source = URL(fileURLWithPath: lib.path)
+        importer.dest = URL(fileURLWithPath: dest.path)
+        importer.onlyNew = true
+        importer.includeHidden = true
+        Task { await importer.load() }
+    }
+
+    /// Clean Up, this library against one that holds it: it compares again (checking every
+    /// file) before offering to remove anything.
+    func openCleanUp(_ lib: AcrossLibrary, against dest: AcrossLibrary) {
+        let cleanup = CleanupModel.shared
+        AppNavigation.shared.tool = .cleanup
+        switch cleanup.state {
+        case .acting, .comparing: return
+        default: break
+        }
+        cleanup.prepare(source: URL(fileURLWithPath: lib.path), dest: URL(fileURLWithPath: dest.path))
+        Task { await cleanup.compare() }
+    }
+
+    /// Find Duplicates on this library, for the copies inside it.
+    func openDuplicates(_ lib: AcrossLibrary) {
+        let duplicates = DuplicatesModel.shared
+        AppNavigation.shared.tool = .duplicates
+        guard duplicates.state != .scanning, duplicates.state != .working else { return }
+        duplicates.library = URL(fileURLWithPath: lib.path)
+        duplicates.includeHidden = true
+        duplicates.scan()
+    }
+
     /// For `--snapshot` renders only.
     func showForSnapshot(_ r: AcrossReport) {
         report = r
