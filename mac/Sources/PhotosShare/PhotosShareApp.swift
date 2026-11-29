@@ -9,6 +9,7 @@ struct PhotosShareApp: App {
     @State private var importer = ImportModel.shared
     @State private var duplicates = DuplicatesModel.shared
     @State private var iphone = IPhoneModel.shared
+    @State private var overview = OverviewModel.shared
 
     init() {
         MainActor.assumeIsolated { Snapshot.runIfRequested() }
@@ -18,7 +19,8 @@ struct PhotosShareApp: App {
 
     var body: some Scene {
         Window("Photos Share", id: "main") {
-            MainView(nav: nav, share: share, importer: importer, iphone: iphone, cleanup: cleanup, duplicates: duplicates)
+            MainView(nav: nav, share: share, importer: importer, iphone: iphone, overview: overview,
+                     cleanup: cleanup, duplicates: duplicates)
         }
         .commands {
             CommandMenu("Tools") {
@@ -28,6 +30,45 @@ struct PhotosShareApp: App {
                 }
             }
         }
+
+        MenuBarExtra(isInserted: $share.showInMenuBar) {
+            SharingMenu(share: share)
+        } label: {
+            Image(systemName: share.isRunning ? "photo.stack.fill" : "photo.stack")
+        }
+    }
+}
+
+/// Sharing in the menu bar: whether it's on, its link, and starting or stopping it.
+struct SharingMenu: View {
+    let share: ShareModel
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        switch share.state {
+        case .running(let url):
+            Text("Sharing")
+            Text(url)
+            Button("Copy Link") { share.copyLink() }
+            Button("Open in Browser") { share.openLink() }
+        case .starting: Text("Starting…")
+        case .failed(let message): Text(message)
+        case .stopped: Text("Not sharing")
+        }
+        Divider()
+        if share.isActive {
+            Button("Stop Sharing") { share.stop() }
+        } else {
+            Button("Start Sharing") { share.start() }
+                .disabled(share.path == nil || (share.needsPassword && !share.hasPassword))
+        }
+        Divider()
+        Button("Open Photos Share…") {
+            openWindow(id: "main")
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        Button("Quit Photos Share") { NSApp.terminate(nil) }
+            .keyboardShortcut("q")
     }
 }
 
@@ -41,7 +82,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { @MainActor in await WindowSnapshot.run(into: dir) }
         } else {
             // Photos sent from the iPhone app go into the library as they arrive.
-            Task { @MainActor in InboxModel.shared.start() }
+            Task { @MainActor in
+                InboxModel.shared.start()
+                ShareModel.shared.startWhenReady()
+            }
         }
     }
 
@@ -89,7 +133,30 @@ enum WindowSnapshot {
                                            dest: URL(fileURLWithPath: "/Volumes/HDD/Trips.photoslibrary"))
         ImportModel.shared.showProgressForSnapshot(done: 3, total: 8)
         ImportModel.shared.showQueueForSnapshot(5)
-        for tool in Tool.allCases {
+        // Overview with sample libraries (empty stand-ins in a temporary folder, so they count
+        // as connected; nothing is saved).
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("ps-overview-sample")
+        func lib(_ name: String) -> String {
+            let url = tmp.appendingPathComponent("\(name).photoslibrary")
+            try? FileManager.default.createDirectory(at: url.appendingPathComponent("database"), withIntermediateDirectories: true)
+            FileManager.default.createFile(atPath: url.appendingPathComponent("database/Photos.sqlite").path, contents: Data())
+            return url.path
+        }
+        let dest = "Main Library"
+        let day: TimeInterval = 86400
+        OverviewModel.shared.showForSnapshot(dest: URL(fileURLWithPath: lib(dest)), entries: [
+            .init(path: lib("iPhone 13 Backup"), checked: Date().addingTimeInterval(-2 * day),
+                  counts: .init(total: 11_873, matched: 11_873, editLost: 0, review: 0, missing: 0, destName: dest)),
+            .init(path: lib("Trips"), checked: Date().addingTimeInterval(-3600),
+                  counts: .init(total: 4_210, matched: 3_002, editLost: 12, review: 3, missing: 1_193, destName: dest)),
+            .init(path: lib("Wedding"), checked: Date().addingTimeInterval(-600),
+                  counts: .init(total: 2_480, matched: 2_461, editLost: 19, review: 0, missing: 0, destName: dest)),
+            .init(path: lib("Old Mac"), checked: nil, counts: nil),
+            .init(path: "/Volumes/Archive/Scans.photoslibrary", checked: nil, counts: nil),
+        ])
+        // Only the tools asked for; the iPhone tab never (it shows a real phone's photos).
+        let only = ProcessInfo.processInfo.environment["PS_WINDOW_TOOLS"]?.split(separator: ",").map(String.init)
+        for tool in Tool.allCases where tool != .iphone && (only?.contains(tool.rawValue) ?? true) {
             AppNavigation.shared.tool = tool
             try? await Task.sleep(for: .seconds(1))
             guard let window = NSApp.windows.first(where: { $0.isVisible }) else { continue }
