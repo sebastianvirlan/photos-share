@@ -152,9 +152,10 @@ final class OverviewModel {
         progress = .init()
         Task {
             do {
+                // The task holds the model (the app-wide one) until the check ends anyway.
                 let r = try await DedupeRun.report([path, dest.path, "--json"],
-                                                   progress: { [weak self] in self?.progress = $0 },
-                                                   started: { [weak self] in self?.process = $0 })
+                                                   progress: { self.progress = $0 },
+                                                   started: { self.process = $0 })
                 record(r)
             } catch {
                 if !stopped, let i = entries.firstIndex(where: { $0.path == path }) {
