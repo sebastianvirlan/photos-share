@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// Import from an iPhone plugged in by USB, then optionally delete what's safely in the library.
@@ -7,6 +8,7 @@ struct IPhoneView: View {
     @State private var confirmRemove = false
     @State private var confirmImportDelete = false
     @State private var previewing: Previewing?
+    @State private var confirmSwitch = false
 
     struct Previewing: Identifiable { let id: String }
 
@@ -58,6 +60,7 @@ struct IPhoneView: View {
                 Label(model.deviceName, systemImage: "iphone").font(.headline)
                 Text(summary).foregroundStyle(.secondary)
                 Spacer()
+                libraryMenu
                 Picker("Show", selection: $show) {
                     ForEach(Show.allCases) { Text($0.rawValue).tag($0) }
                 }
@@ -65,6 +68,13 @@ struct IPhoneView: View {
                 .fixedSize()
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
+            if !model.isSystem {
+                Label("“\(model.libraryName)” isn’t the System Photo Library, so photos can’t be added to it directly: Photos will quit and reopen with “\(model.libraryName)” to import them, and stays on it afterwards. Live Photos still arrive as Live Photos. To switch Photos back, hold Option while opening it.",
+                      systemImage: "info.circle")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .padding(.horizontal, 16).padding(.bottom, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             if let problem = model.libraryProblem {
                 Label(problem, systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange).padding(.horizontal, 16).padding(.bottom, 8)
@@ -108,14 +118,45 @@ struct IPhoneView: View {
             Button("Import and Delete", role: .destructive) { model.importSelected() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Each one is deleted from the iPhone only once Photos has it. Photos edited on the iPhone are left there.")
+            Text((model.isSystem ? "" : "Photos will quit and reopen with “\(model.libraryName)” to import them. ")
+                 + "Each one is deleted from the iPhone only once “\(model.libraryName)” is confirmed to have it. Photos edited on the iPhone are left there.")
         }
+        .alert("Import \(selectedToImport) into “\(model.libraryName)”?", isPresented: $confirmSwitch) {
+            Button("Import") { model.importSelected() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Photos will quit and reopen with “\(model.libraryName)” to import them, and stays on it afterwards.")
+        }
+    }
+
+    private var libraryMenu: some View {
+        Menu {
+            Button("System Photo Library") { model.setLibrary(nil) }
+            Button("Choose a Library…") { chooseLibrary() }
+        } label: {
+            Label(model.libraryName, systemImage: model.isSystem ? "photo.on.rectangle" : "photo.stack")
+        }
+        .fixedSize()
+        .disabled(model.busy)
+        .help("The library to check against and import into")
+    }
+
+    private func chooseLibrary() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true          // a .photoslibrary is a package, shown as a file
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.init(filenameExtension: "photoslibrary")!]
+        panel.message = "Choose the library to import the iPhone’s photos into."
+        panel.prompt = "Choose"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        model.setLibrary(url)
     }
 
     private var summary: String {
         let total = model.items.count, have = model.inLibrary.count
         guard model.libraryChecked else { return "\(total) items · checking the library…" }
-        return "\(total) items · \(have) already in the library"
+        return "\(total) items · \(have) already in “\(model.libraryName)”"
     }
 
     private var selectedToImport: Int {
@@ -150,8 +191,10 @@ struct IPhoneView: View {
                         .disabled(model.busy || model.removableInLibrary.isEmpty)
                     Toggle("Delete from iPhone after importing", isOn: $model.deleteAfterImport)
                 }
-                Button("Import \(selectedToImport)") {
-                    if model.deleteAfterImport && model.canDelete { confirmImportDelete = true } else { model.importSelected() }
+                Button(model.isSystem ? "Import \(selectedToImport)" : "Import \(selectedToImport) into “\(model.libraryName)”") {
+                    if model.deleteAfterImport && model.canDelete { confirmImportDelete = true }
+                    else if !model.isSystem { confirmSwitch = true }
+                    else { model.importSelected() }
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
@@ -184,7 +227,7 @@ private struct PhoneTile: View {
                 if inLibrary {
                     Image(systemName: "checkmark.circle.fill").symbolRenderingMode(.palette)
                         .foregroundStyle(.white, .green).font(.title3).padding(6)
-                        .help("Already in the photo library")
+                        .help("Already in the library")
                 } else if selected {
                     Image(systemName: "checkmark.circle.fill").symbolRenderingMode(.palette)
                         .foregroundStyle(.white, Color.accentColor).font(.title3).padding(6)
@@ -297,7 +340,7 @@ private struct PhonePreview: View {
         if item.isVideo { parts.append("Video") }
         if item.isLive { parts.append("Live Photo") }
         if item.isEdited { parts.append("Edited on the iPhone") }
-        if model.inLibrary.contains(item.id) { parts.append("Already in the library") }
+        if model.inLibrary.contains(item.id) { parts.append("Already in “\(model.libraryName)”") }
         return parts.joined(separator: " · ")
     }
 

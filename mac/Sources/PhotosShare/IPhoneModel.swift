@@ -48,6 +48,35 @@ final class IPhoneModel: NSObject {
     private(set) var inLibrary: Set<String> = []
     private(set) var libraryChecked = false
     private(set) var libraryProblem: String?
+
+    /// The library to check against and import into; nil = the System Photo Library.
+    private(set) var library: URL? = UserDefaults.standard.string(forKey: "iphoneLibrary").map {
+        URL(fileURLWithPath: $0)
+    }
+    /// Whether that library is the System Photo Library (photos-iphone says, so choosing the
+    /// System library's file counts too). Only then can photos be added directly (PhotoKit).
+    private(set) var isSystem = true
+    private(set) var libraryPath: String?
+
+    var libraryName: String {
+        let path = library?.path ?? libraryPath
+        return path.map { URL(fileURLWithPath: $0).deletingPathExtension().lastPathComponent } ?? "System Photo Library"
+    }
+
+    private var libraryArgs: [String] { library.map { ["--library", $0.path] } ?? [] }
+
+    func setLibrary(_ url: URL?) {
+        guard !busy else { return }
+        library = url
+        UserDefaults.standard.set(url?.path, forKey: "iphoneLibrary")
+        inLibrary = []
+        selection = []
+        libraryChecked = false
+        isSystem = url == nil
+        libraryPath = nil
+        report = nil
+        if state == .ready { Task { await checkLibrary() } }
+    }
     var selection: Set<String> = []
     var deleteAfterImport = false
 
@@ -109,6 +138,10 @@ final class IPhoneModel: NSObject {
         let chosen = items.filter { selection.contains($0.id) && !inLibrary.contains($0.id) }
         guard !chosen.isEmpty, !busy else { return }
         let deleting = deleteAfterImport && canDelete
+        if !isSystem {
+            importThroughPhotos(chosen, deleting: deleting)
+            return
+        }
         Task {
             report = nil
             guard await PHPhotoLibrary.requestAuthorization(for: .readWrite) == .authorized else {
@@ -143,6 +176,69 @@ final class IPhoneModel: NSObject {
                 lines.append("Deleted \(deleted) from the iPhone.")
                 let kept = imported.count - removable.count
                 if kept > 0 { lines.append("\(kept) edited on the iPhone stay there (their edits weren’t imported).") }
+            }
+            if !failed.isEmpty { lines.append("Not imported: " + failed.prefix(5).joined(separator: "; ") + (failed.count > 5 ? "…" : "")) }
+            activity = nil
+            report = lines.joined(separator: " ")
+        }
+    }
+
+    /// Into a library that isn't the System Photo Library: PhotoKit can't add to it, so the
+    /// files go to photos-iphone, which has Photos switch to that library and import them.
+    private func importThroughPhotos(_ chosen: [PhoneItem], deleting: Bool) {
+        Task {
+            report = nil
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("iPhone import \(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: dir) }
+            struct Entry: Encodable { let id: String; let files: [String] }
+            var entries: [Entry] = [], copied: [String: URL] = [:], failed: [String] = []
+            for (n, item) in chosen.enumerated() {
+                activity = "Copying \(n + 1) of \(chosen.count) off the iPhone…"
+                do {
+                    // Each photo in its own folder: two iPhone folders can both have IMG_0001.
+                    let folder = dir.appendingPathComponent(item.id.replacingOccurrences(of: "/", with: "_"))
+                    let photo = try await download(item.primary, into: folder)
+                    let video = try await item.pairedVideo.asyncMap { try await self.download($0, into: folder) }
+                    entries.append(Entry(id: item.id, files: [photo.path] + (video.map { [$0.path] } ?? [])))
+                    copied[item.id] = photo
+                } catch {
+                    failed.append("\(item.name): \(error.localizedDescription)")
+                }
+            }
+            activity = "Photos is importing \(entries.count) into “\(libraryName)”…"
+            var imported: [String] = []
+            do {
+                let manifest = dir.appendingPathComponent("import.json")
+                try JSONEncoder().encode(entries).write(to: manifest)
+                let (_, out, err) = try await Tools.run("photos-iphone", libraryArgs + ["--import-files", manifest.path, "--json"])
+                struct Reply: Decodable {
+                    struct Failed: Decodable { let id: String; let reason: String }
+                    let imported: [String]?; let failed: [Failed]?; let error: String?
+                }
+                guard let reply = try? JSONDecoder().decode(Reply.self, from: out) else {
+                    throw Failure(err.split(separator: "\n").last.map(String.init) ?? "the import failed.")
+                }
+                if let e = reply.error { throw Failure(e) }
+                imported = reply.imported ?? []
+                let names = Dictionary(uniqueKeysWithValues: chosen.map { ($0.id, $0.name) })
+                failed += (reply.failed ?? []).map { "\(names[$0.id] ?? $0.id): \($0.reason)" }
+            } catch {
+                activity = nil
+                report = "Not imported: \(error.localizedDescription)"
+                return
+            }
+            inLibrary.formUnion(imported)
+            selection.subtract(imported)
+            var lines = ["Imported \(imported.count) of \(chosen.count) into “\(libraryName)”."]
+            if deleting {
+                // Deleted only once the library is checked to have each one exactly.
+                let removable = chosen.filter { imported.contains($0.id) && !$0.isEdited }
+                activity = "Checking them against “\(libraryName)”…"
+                let confirmed = (try? await verify(removable.compactMap { copied[$0.id] })) ?? []
+                let sure = removable.filter { copied[$0.id].map { confirmed.contains($0.path) } ?? false }
+                let deleted = await delete(sure)
+                lines.append("Deleted \(deleted) from the iPhone.")
+                if removable.count > sure.count { lines.append("\(removable.count - sure.count) kept: not confirmed in the library.") }
             }
             if !failed.isEmpty { lines.append("Not imported: " + failed.prefix(5).joined(separator: "; ") + (failed.count > 5 ? "…" : "")) }
             activity = nil
@@ -223,7 +319,7 @@ final class IPhoneModel: NSObject {
         let list = FileManager.default.temporaryDirectory.appendingPathComponent("iphone-verify-\(UUID().uuidString).txt")
         try files.map(\.path).joined(separator: "\n").write(to: list, atomically: true, encoding: .utf8)
         defer { try? FileManager.default.removeItem(at: list) }
-        let (_, out, err) = try await Tools.run("photos-iphone", ["--verify", list.path, "--json"])
+        let (_, out, err) = try await Tools.run("photos-iphone", libraryArgs + ["--verify", list.path, "--json"])
         struct Reply: Decodable {
             struct File: Decodable { let path: String; let in_library: Bool }
             let files: [File]?
@@ -286,13 +382,15 @@ final class IPhoneModel: NSObject {
 
     func checkLibrary() async {
         libraryProblem = nil
-        let (_, out, err) = (try? await Tools.run("photos-iphone", ["--json"])) ?? (1, Data(), "")
-        struct Reply: Decodable { let items: [[JSONValue]]?; let error: String? }
+        let (_, out, err) = (try? await Tools.run("photos-iphone", libraryArgs + ["--json"])) ?? (1, Data(), "")
+        struct Reply: Decodable { let items: [[JSONValue]]?; let error: String?; let library: String?; let is_system: Bool? }
         guard let reply = try? JSONDecoder().decode(Reply.self, from: out) else {
             libraryProblem = err.split(separator: "\n").last.map(String.init) ?? "Couldn’t read the photo library."
             return
         }
         if let e = reply.error { libraryProblem = e; return }
+        isSystem = reply.is_system ?? (library == nil)
+        libraryPath = reply.library
         var byName: [String: [(Int64, Double?)]] = [:]
         for row in reply.items ?? [] where row.count == 3 {
             guard case .string(let name) = row[0], case .number(let size) = row[1] else { continue }
