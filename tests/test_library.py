@@ -52,7 +52,7 @@ def test_screenshots_shown_when_enabled(libs_dir):
 def test_albums_keep_only_visible_photos_and_drop_empty_ones(libs_dir):
     lib = Library((libs_dir / "Fake.photoslibrary"), Options())
     lib.load_cached()
-    assert lib.albums == [{"title": "Trip", "uuids": ["P1"], "folder": ""}]
+    assert lib.albums == [{"title": "Trip", "uuids": ["P1"], "folder": "", "order": []}]
 
 
 def test_person_avatar_dropped_when_its_photo_is_hidden(libs_dir):
@@ -198,7 +198,7 @@ def test_hidden_excluded_by_default_and_included_on_request(libs_dir):
     lib = Library(libs_dir / "Fake.photoslibrary", Options())
     lib.load_cached()
     assert "HD" not in lib.by_uuid
-    assert lib.albums == [{"title": "Trip", "uuids": ["P1"], "folder": ""}]
+    assert lib.albums == [{"title": "Trip", "uuids": ["P1"], "folder": "", "order": []}]
     lib = Library(libs_dir / "Fake.photoslibrary", Options(show_hidden=True))
     lib.load_cached()
     assert lib.by_uuid["HD"].is_hidden and lib.assets[-1].uuid == "HD"
@@ -230,6 +230,35 @@ def test_albums_gathered_from_each_photo():
         _collect_albums(p, members)
     dates = {"P1": "2024-01-01", "P2": "2024-02-01"}
     assert albums_from(members, dates) == [
-        {"title": "Best", "folder": "", "uuids": ["P2"]},
-        {"title": "Trip", "folder": "2024 / Summer", "uuids": ["P1", "P2"]},   # oldest first
+        {"title": "Best", "folder": "", "order": [], "uuids": ["P2"]},
+        {"title": "Trip", "folder": "2024 / Summer", "order": [], "uuids": ["P1", "P2"]},   # oldest first
     ]
+
+
+def test_albums_follow_photos_sidebar_order():
+    import types
+    from photos_share.library import _collect_albums, albums_from
+
+    def album(uuid, title, order, folders=()):
+        return types.SimpleNamespace(uuid=uuid, title=title, folder_names=list(folders),
+                                     library_list_order=order)
+
+    class NoOrder:
+        uuid, title, folder_names = "a4", "Aardvark", []
+
+        @property
+        def library_list_order(self):
+            raise RuntimeError("no order")
+
+    photos = [types.SimpleNamespace(uuid="P1", album_info=[
+        album("a1", "Zoo", (1,)),                       # dragged to the top in Photos
+        album("a2", "Rome", (2, 2), ["Travel"]),
+        album("a3", "Paris", (2, 1), ["Travel"]),
+        NoOrder(),
+    ])]
+    members = {}
+    for p in photos:
+        _collect_albums(p, members)
+    out = albums_from(members, {"P1": "2024"})
+    assert [a["title"] for a in out] == ["Zoo", "Paris", "Rome", "Aardvark"]   # unknown last
+    assert out[1]["order"] == [2, 1]

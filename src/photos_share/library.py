@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 CACHE_ROOT = Path.home() / "Library" / "Caches" / "photos-share"
-INDEX_VERSION = 5  # 5: albums gathered from each photo
+INDEX_VERSION = 6  # 5: albums gathered from each photo; 6: albums in Photos' sidebar order
 log = logging.getLogger("photos_share")
 
 # Opening a library reads a large DB from a spinning disk; do one at a time.
@@ -227,7 +227,8 @@ class Library:
         for al in data["albums"]:
             uuids = [u for u in al["uuids"] if u in by_uuid]
             if uuids:
-                albums.append({"title": al["title"], "uuids": uuids, "folder": al.get("folder", "")})
+                albums.append({"title": al["title"], "uuids": uuids, "folder": al.get("folder", ""),
+                               "order": al.get("order") or []})
         # Keep every person (indexes in assets refer to this list); the UI hides people
         # with no visible photos, and avatars on hidden photos are dropped here.
         people = [dict(p, face=p["face"] if p["face"] and p["face"]["u"] in by_uuid else None)
@@ -299,16 +300,23 @@ def _collect_albums(p, into: dict[str, dict]) -> None:
             entry["folder"] = " / ".join(a.folder_names or [])
         except Exception:  # noqa: BLE001
             entry.setdefault("folder", "")
+        if "order" not in entry:
+            try:   # where it sits in Photos' sidebar: one number per folder level, then its own
+                entry["order"] = [int(n) for n in a.library_list_order]
+            except Exception:  # noqa: BLE001
+                entry["order"] = []
         entry["uuids"].append(p.uuid)
 
 
 def albums_from(members: dict[str, dict], dates: dict[str, str]) -> list[dict]:
-    """Albums sorted by folder then title, each album's photos oldest first (as in Photos)."""
+    """Albums in the order Photos' sidebar shows them (then by folder and title, for albums
+    without one), each album's photos oldest first (as in Photos)."""
     out = []
     for entry in members.values():
         uuids = sorted(set(entry["uuids"]), key=lambda u: dates.get(u, ""))
-        out.append({"title": entry["title"], "folder": entry.get("folder", ""), "uuids": uuids})
-    return sorted(out, key=lambda a: (a["folder"].lower(), a["title"].lower()))
+        out.append({"title": entry["title"], "folder": entry.get("folder", ""),
+                    "order": entry.get("order") or [], "uuids": uuids})
+    return sorted(out, key=lambda a: (not a["order"], a["order"], a["folder"].lower(), a["title"].lower()))
 
 
 def _avatar(person) -> dict | None:

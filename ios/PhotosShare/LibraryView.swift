@@ -200,8 +200,8 @@ struct Tile: View {
 
 // MARK: - Albums and people
 
-/// Albums as Photos arranges them: folders (which can hold folders) first, then the albums at
-/// this level. Opening a folder shows the same grid for what's inside it.
+/// Albums as Photos arranges them: folders (which can hold folders) and albums, in the sidebar's
+/// order. Opening a folder shows the same grid for what's inside it.
 struct AlbumsGrid: View {
     @Environment(AppModel.self) private var app
     let model: LibraryModel
@@ -209,50 +209,83 @@ struct AlbumsGrid: View {
     var path: [String] = []
     @State private var debugHidden = DebugLaunch.hidden
 
-    /// Folders directly inside `path`, each with every album anywhere inside it.
-    private var folders: [(name: String, albums: [Album])] {
-        let all = model.detail?.albums ?? []
-        var order: [String] = []
-        var byName: [String: [Album]] = [:]
-        for album in all where album.path.count > path.count && Array(album.path.prefix(path.count)) == path {
-            let name = album.path[path.count]
-            if byName[name] == nil { order.append(name) }
-            byName[name, default: []].append(album)
+    /// What this level holds, folders and albums together, in the order Photos' sidebar shows
+    /// them. Without an order (older servers): folders by name first, then albums as sent.
+    private enum Entry: Identifiable {
+        case folder(name: String, albums: [Album])
+        case album(Album)
+        var id: String {
+            switch self {
+            case .folder(let name, _): "folder\u{1F}" + name
+            case .album(let album): album.id
+            }
         }
-        return order.sorted { $0.localizedStandardCompare($1) == .orderedAscending }.map { ($0, byName[$0]!) }
     }
 
-    private var albums: [Album] { (model.detail?.albums ?? []).filter { $0.path == path } }
+    private var entries: [Entry] {
+        let all = model.detail?.albums ?? []
+        let level = path.count
+        var folderOrder: [String] = []
+        var byName: [String: [Album]] = [:]
+        var places: [String: Int] = [:]
+        var albums: [(Album, Int?)] = []
+        for album in all where Array(album.path.prefix(level)) == path {
+            let place = album.order.flatMap { $0.count > level ? $0[level] : nil }
+            if album.path.count == level {
+                albums.append((album, place))
+            } else {
+                let name = album.path[level]
+                if byName[name] == nil { folderOrder.append(name) }
+                byName[name, default: []].append(album)
+                if places[name] == nil, let place { places[name] = place }
+            }
+        }
+        let byTitle = folderOrder.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        var out: [(Entry, Int?, Int)] = byTitle.enumerated().map { (.folder(name: $1, albums: byName[$1]!), places[$1], $0) }
+        out += albums.enumerated().map { (.album($1.0), $1.1, byTitle.count + $0) }
+        // Placed ones in Photos' order, then the rest as before.
+        out.sort { a, b in
+            switch (a.1, b.1) {
+            case let (x?, y?): x == y ? a.2 < b.2 : x < y
+            case (_?, nil): true
+            case (nil, _?): false
+            case (nil, nil): a.2 < b.2
+            }
+        }
+        return out.map(\.0)
+    }
 
     var body: some View {
-        let folders = folders, albums = albums
+        let entries = entries
         let showsHidden = path.isEmpty && !model.hidden.isEmpty
         ScrollView {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 16)], spacing: 20) {
-                ForEach(folders, id: \.name) { folder in
-                    NavigationLink {
-                        AlbumsGrid(model: model, path: path + [folder.name])
-                            .navigationTitle(folder.name)
-                            .navigationBarTitleDisplayMode(.inline)
-                    } label: {
-                        AlbumCell(title: folder.name,
-                                  detail: folder.albums.count == 1 ? "1 album" : "\(folder.albums.count) albums",
-                                  cover: folder.albums.lazy.compactMap(\.cover).first.map { app.api?.thumbURL(model.id, $0) } ?? nil,
-                                  symbol: "folder", isFolder: true)
+                ForEach(entries) { entry in
+                    switch entry {
+                    case .folder(let name, let albums):
+                        NavigationLink {
+                            AlbumsGrid(model: model, path: path + [name])
+                                .navigationTitle(name)
+                                .navigationBarTitleDisplayMode(.inline)
+                        } label: {
+                            AlbumCell(title: name,
+                                      detail: albums.count == 1 ? "1 album" : "\(albums.count) albums",
+                                      cover: albums.lazy.compactMap(\.cover).first.map { app.api?.thumbURL(model.id, $0) } ?? nil,
+                                      symbol: "folder", isFolder: true)
+                        }
+                        .buttonStyle(.plain)
+                    case .album(let album):
+                        NavigationLink {
+                            PhotoGrid(libraryID: model.id, assets: model.assets(of: album),
+                                      downloads: model.detail?.downloads ?? false)
+                                .navigationTitle(album.title)
+                                .navigationBarTitleDisplayMode(.inline)
+                        } label: {
+                            AlbumCell(title: album.title, detail: album.uuids.count.formatted(),
+                                      cover: album.cover.map { app.api?.thumbURL(model.id, $0) } ?? nil)
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
-                }
-                ForEach(albums) { album in
-                    NavigationLink {
-                        PhotoGrid(libraryID: model.id, assets: model.assets(of: album),
-                                  downloads: model.detail?.downloads ?? false)
-                            .navigationTitle(album.title)
-                            .navigationBarTitleDisplayMode(.inline)
-                    } label: {
-                        AlbumCell(title: album.title, detail: album.uuids.count.formatted(),
-                                  cover: album.cover.map { app.api?.thumbURL(model.id, $0) } ?? nil)
-                    }
-                    .buttonStyle(.plain)
                 }
                 if showsHidden {
                     NavigationLink {
@@ -269,7 +302,8 @@ struct AlbumsGrid: View {
         .navigationDestination(isPresented: $debugHidden) { HiddenAlbum(model: model) }
         .task {
             // Debug only: open a folder by name (PS_FOLDER), to check folder screens.
-            if path.isEmpty, let name = DebugLaunch.folder, folders.contains(where: { $0.name == name }) {
+            if path.isEmpty, let name = DebugLaunch.folder,
+               entries.contains(where: { if case .folder(name, _) = $0 { true } else { false } }) {
                 debugFolder = name
             }
         }
@@ -277,7 +311,7 @@ struct AlbumsGrid: View {
             AlbumsGrid(model: model, path: [name]).navigationTitle(name).navigationBarTitleDisplayMode(.inline)
         }
         .overlay {
-            if folders.isEmpty && albums.isEmpty && !showsHidden {
+            if entries.isEmpty && !showsHidden {
                 ContentUnavailableView(path.isEmpty ? "No albums" : "Empty folder", systemImage: "rectangle.stack")
             }
         }
