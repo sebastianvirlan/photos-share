@@ -39,7 +39,16 @@ struct AcrossCopy: Codable, Hashable, Identifiable {
 struct AcrossGroup: Codable, Hashable {
     let copies: [AcrossCopy]
     let keep: [String]          // [library path, uuid]
+    /// "fingerprint" (the same original file) or "filename, size and date".
+    let how: String
     var suggested: AcrossCopy.ID { keep.joined(separator: "/") }
+    /// The same original file, and no copy edited: every copy looks the same.
+    var exact: Bool { how == "fingerprint" && !copies.contains(where: \.edited) }
+    var kind: String {
+        if how != "fingerprint" { return "Same name, size and date" }
+        let edited = Set(copies.filter(\.edited).map(\.library)).sorted()
+        return edited.isEmpty ? "Exact copies" : "Same original, edited in " + edited.joined(separator: ", ")
+    }
 }
 
 struct AcrossReport: Codable {

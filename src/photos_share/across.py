@@ -134,7 +134,8 @@ def analyse(libraries: list[tuple[str, list]]) -> dict:
         if len(libs) < 2:
             continue
         copies = [(j, ph) for j in sorted(libs) for ph in libs[j]]
-        groups.append({"copies": copies, "keep": suggest(copies, libraries)})
+        k = next(iter(libs.values()))[0].item
+        groups.append({"copies": copies, "keep": suggest(copies, libraries), "how": _how(key(k))})
     groups.sort(key=lambda g: max(ph.item.date for _, ph in g["copies"]), reverse=True)
     return {"libraries": out, "distinct": len(where), "in_several": len(groups), "groups": groups,
             "total": sum(len(photos) for _, photos in libraries)}
@@ -214,7 +215,8 @@ def to_json(result: dict, paths: list[Path]) -> dict:
                 "marked": ph.marked, "thumb": thumbs[i].get(it.uuid)}
 
     groups = [{"copies": [copy(i, ph) for i, ph in g["copies"]],
-               "keep": [str(paths[g["keep"][0]]), g["keep"][1].item.uuid]} for g in result["groups"]]
+               "keep": [str(paths[g["keep"][0]]), g["keep"][1].item.uuid], "how": g["how"]}
+              for g in result["groups"]]
     return {"libraries": libs, "groups": groups, "distinct": result["distinct"],
             "in_several": result["in_several"], "total": result["total"]}
 

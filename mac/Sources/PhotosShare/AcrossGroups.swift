@@ -6,10 +6,31 @@ struct PicturesInSeveral: View {
     let model: AcrossModel
     let lib: AcrossLibrary
     @State private var showAll = false
+    @AppStorage("acrossExactOnly") private var exactOnly = true
+
+    /// The pictures shown: only these can be ticked, so Remove never acts on hidden ones.
+    private func shown(_ r: AcrossReport) -> [Int] {
+        r.groups.indices.filter { g in
+            (showAll || r.groups[g].copies.contains { $0.path == lib.path }) && (!exactOnly || r.groups[g].exact)
+        }
+    }
+
+    private func untickHidden() {
+        guard let r = model.report else { return }
+        model.chosen.formIntersection(shown(r))
+    }
 
     var body: some View {
         if let r = model.report, !r.groups.isEmpty {
-            let shown = r.groups.indices.filter { g in showAll || r.groups[g].copies.contains { $0.path == lib.path } }
+            let shown = shown(r)
+            content(r, shown)
+                .onChange(of: exactOnly) { untickHidden() }
+                .onChange(of: showAll) { untickHidden() }
+                .onChange(of: lib.id) { untickHidden() }
+        }
+    }
+
+    private func content(_ r: AcrossReport, _ shown: [Int]) -> some View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 12) {
                     Text("In more than one library (\(shown.count.formatted()))")
@@ -22,7 +43,13 @@ struct PicturesInSeveral: View {
                     .pickerStyle(.segmented)
                     .labelsHidden()
                     .fixedSize()
+                    Toggle("Exact copies only", isOn: $exactOnly)
+                        .toggleStyle(.checkbox)
+                        .help("The same original file in each library, with no copy edited. Off: also pictures edited in one library, and ones matched by name, size and date.")
+                        .fixedSize()
                     Spacer()
+                }
+                HStack(spacing: 12) {
                     let present = r.libraries.filter { l in shown.contains { g in r.groups[g].copies.contains { $0.path == l.path } } }
                     Menu("Keep All In") {
                         ForEach(present) { l in
@@ -35,7 +62,8 @@ struct PicturesInSeveral: View {
                     Button("Select None") { model.chosen.subtract(shown) }
                 }
                 if shown.isEmpty {
-                    Text("“\(lib.name)” shares no pictures with the other libraries.")
+                    Text(exactOnly ? "No exact copies to show. Turn off “Exact copies only” to see the rest."
+                         : "“\(lib.name)” shares no pictures with the other libraries.")
                         .foregroundStyle(.secondary)
                 } else {
                     Text("Click the copy to keep, tick the pictures to tidy, then Remove at the bottom.")
@@ -47,7 +75,6 @@ struct PicturesInSeveral: View {
                     }
                 }
             }
-        }
     }
 }
 
@@ -65,6 +92,7 @@ private struct AcrossGroupCard: View {
                 Text(Set(group.copies.map(\.library)).sorted().joined(separator: " · ")).font(.headline)
             }
             .toggleStyle(.checkbox)
+            Text(group.kind).font(.caption).foregroundStyle(group.exact ? Color.secondary : Color.orange)
             ScrollView(.horizontal) {
                 HStack(alignment: .top, spacing: 12) {
                     ForEach(group.copies) { c in

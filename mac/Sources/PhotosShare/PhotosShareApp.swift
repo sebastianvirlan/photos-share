@@ -180,7 +180,7 @@ enum WindowSnapshot {
             }
             func group(_ copies: [AcrossCopy]) -> AcrossGroup {
                 let keep = copies.first(where: { $0.edited && !$0.marked }) ?? copies.first { !$0.marked }!
-                return .init(copies: copies, keep: [keep.path, keep.uuid])
+                return .init(copies: copies, keep: [keep.path, keep.uuid], how: "fingerprint")
             }
             return [group([copy("Seb&Mariana", 1), copy("iPhone 13 Backup", 1), copy("Trips", 1)]),
                     group([copy("Seb&Mariana", 2), copy("Wedding", 2, edited: true)]),

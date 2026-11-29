@@ -70,6 +70,9 @@ def test_json_lists_each_picture_in_several_libraries(monkeypatch):
     g = out["groups"][0]
     assert [(x["library"], x["uuid"], x["thumb"]) for x in g["copies"]] == [("A", "a1", None), ("C", "c1", "/t/c1.jpg")]
     assert g["keep"] == ["/x/C.photoslibrary", "c1"]          # the edited copy is suggested
+    assert g["how"] == "fingerprint"
+    r = across.analyse([("A", [item("a1", None, name="x.jpg", size=5)]), ("B", [item("b1", None, name="x.jpg", size=5)])])
+    assert r["groups"][0]["how"] == "filename, size and date"
 
 
 # ---- keeping one copy ---------------------------------------------------------------------
