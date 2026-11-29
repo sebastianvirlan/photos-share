@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum Tool: String, CaseIterable, Identifiable {
-    case iphone, overview, importer, cleanup, duplicates, share
+    case iphone, overview, importer, cleanup, duplicates, across, share
     var id: String { rawValue }
 
     var title: String {
@@ -12,6 +12,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .overview: "Overview"
         case .cleanup: "Clean Up"
         case .duplicates: "Find Duplicates"
+        case .across: "Across Libraries"
         }
     }
 
@@ -23,6 +24,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .overview: "Where each library is up to"
         case .cleanup: "Remove what’s safely imported"
         case .duplicates: "Merge copies in one library"
+        case .across: "What libraries share, what’s only in one"
         }
     }
 
@@ -34,6 +36,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .overview: "list.bullet.rectangle"
         case .cleanup: "checkmark.shield"
         case .duplicates: "square.on.square"
+        case .across: "square.stack.3d.up"
         }
     }
 }
@@ -59,6 +62,7 @@ struct MainView: View {
     let overview: OverviewModel
     let cleanup: CleanupModel
     let duplicates: DuplicatesModel
+    let across: AcrossModel
 
     var body: some View {
         NavigationSplitView {
@@ -76,6 +80,7 @@ struct MainView: View {
                 page(.overview) { OverviewView(model: overview) }
                 page(.cleanup) { CleanupView(model: cleanup) }
                 page(.duplicates) { DuplicatesView(model: duplicates) }
+                page(.across) { AcrossView(model: across) }
             }
             .navigationTitle(nav.tool.title)
         }
@@ -132,6 +137,12 @@ struct MainView: View {
             case .acting: return .init(text: "Working…", busy: true)
             default: return nil
             }
+        case .across:
+            if across.isComparing {
+                let p = across.progress
+                return .init(text: p.count > 0 ? "Reading \(p.index + 1) of \(p.count)…" : "Comparing…", busy: true)
+            }
+            return nil
         case .duplicates:
             switch duplicates.state {
             case .scanning:

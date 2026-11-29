@@ -10,6 +10,7 @@ struct PhotosShareApp: App {
     @State private var duplicates = DuplicatesModel.shared
     @State private var iphone = IPhoneModel.shared
     @State private var overview = OverviewModel.shared
+    @State private var across = AcrossModel.shared
 
     init() {
         MainActor.assumeIsolated { Snapshot.runIfRequested() }
@@ -20,7 +21,7 @@ struct PhotosShareApp: App {
     var body: some Scene {
         Window("Photos Share", id: "main") {
             MainView(nav: nav, share: share, importer: importer, iphone: iphone, overview: overview,
-                     cleanup: cleanup, duplicates: duplicates)
+                     cleanup: cleanup, duplicates: duplicates, across: across)
         }
         .commands {
             CommandMenu("Tools") {
@@ -154,6 +155,25 @@ enum WindowSnapshot {
             .init(path: lib("Old Mac"), checked: nil, counts: nil),
             .init(path: "/Volumes/Archive/Scans.photoslibrary", checked: nil, counts: nil),
         ])
+        // Across Libraries with a sample comparison.
+        func share(_ n: String, _ c: Int) -> AcrossLibrary.Share { .init(name: n, count: c) }
+        func across(_ name: String, total: Int, unique: Int, edited: Int, copies: Int, with: [AcrossLibrary.Share],
+                    inside: [String]) -> AcrossLibrary {
+            .init(name: name, path: "/Volumes/Drive/Photolibraries/\(name).photoslibrary", total: total,
+                  pictures: total - copies, within_copies: copies, unique: unique, shared: total - copies - unique,
+                  edited_here: edited, shared_with: with, contained_in: inside, sample: [])
+        }
+        AcrossModel.shared.showForSnapshot(AcrossReport(libraries: [
+            across("Seb&Mariana", total: 48_210, unique: 30_114, edited: 0, copies: 212,
+                   with: [share("iPhone 13 Backup", 11_640), share("Trips", 3_002), share("Wedding", 2_461)], inside: []),
+            across("iPhone 13 Backup", total: 11_873, unique: 0, edited: 0, copies: 233,
+                   with: [share("Seb&Mariana", 11_640), share("Trips", 2_100)], inside: ["Seb&Mariana"]),
+            across("Trips", total: 4_210, unique: 1_193, edited: 12, copies: 0,
+                   with: [share("Seb&Mariana", 3_002), share("iPhone 13 Backup", 2_100)], inside: []),
+            across("Wedding", total: 2_480, unique: 0, edited: 19, copies: 0,
+                   with: [share("Seb&Mariana", 2_461)], inside: []),
+        ], distinct: 50_012, in_several: 14_800, total: 66_773))
+
         // Only the tools asked for; the iPhone tab never (it shows a real phone's photos).
         let only = ProcessInfo.processInfo.environment["PS_WINDOW_TOOLS"]?.split(separator: ",").map(String.init)
         for tool in Tool.allCases where tool != .iphone && (only?.contains(tool.rawValue) ?? true) {

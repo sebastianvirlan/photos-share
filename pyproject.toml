@@ -15,6 +15,7 @@ photos-dedupe = "photos_share.dedupe:main"
 photos-duplicates = "photos_share.duplicates:main"
 photos-import = "photos_share.importer:main"
 photos-iphone = "photos_share.iphone:main"
+photos-across = "photos_share.across:main"
 
 [build-system]
 requires = ["uv_build>=0.13.9,<0.14.0"]
