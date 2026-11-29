@@ -125,7 +125,7 @@ struct AcrossView: View {
 
             Divider()
             if let lib = r.libraries.first(where: { $0.id == model.selected }) {
-                LibraryDetail(lib: lib)
+                LibraryDetail(model: model, lib: lib, others: r.libraries.filter { $0.id != lib.id })
             } else {
                 Text("Select a library to see what it shares, and what only it has.")
                     .foregroundStyle(.secondary)
@@ -170,12 +170,15 @@ struct AcrossView: View {
 
 /// One library: what it means for the merge, who it shares with, and a look at what only it has.
 private struct LibraryDetail: View {
+    let model: AcrossModel
     let lib: AcrossLibrary
+    let others: [AcrossLibrary]
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 verdict
+                actions
                 if !lib.shared_with.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Shares photos with").font(.subheadline.weight(.semibold))
@@ -236,8 +239,41 @@ private struct LibraryDetail: View {
             }
         }
         if lib.within_copies > 0 {
-            Text("\(lib.within_copies.formatted()) photos are copies of others in the same library (Find Duplicates can merge them).")
+            Text("\(lib.within_copies.formatted()) photos are copies of others in the same library.")
                 .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    /// What can be done about it, each in the tool that does it.
+    @ViewBuilder private var actions: some View {
+        let holders = others.filter { lib.contained_in.contains($0.name) }
+        HStack(spacing: 10) {
+            if !holders.isEmpty {
+                destinationButton("Clean Up Against", holders) { model.openCleanUp(lib, against: $0) }
+                    .help("Compare “\(lib.name)” again, checking every file, then remove it or its photos.")
+            }
+            if lib.unique > 0 || lib.edited_here > 0 {
+                destinationButton("Import Into", others) { model.openImport(from: lib, into: $0) }
+                    .help("Open Import with only the photos the chosen library doesn’t have yet.")
+            }
+            if lib.within_copies > 0 {
+                Button("Find Duplicates in “\(lib.name)”…") { model.openDuplicates(lib) }
+                    .help("Scan “\(lib.name)” for the copies inside it, to merge them.")
+            }
+        }
+    }
+
+    /// One button when there's one choice, else a menu of the libraries.
+    @ViewBuilder
+    private func destinationButton(_ title: String, _ choices: [AcrossLibrary],
+                                   _ act: @escaping (AcrossLibrary) -> Void) -> some View {
+        if choices.count == 1, let only = choices.first {
+            Button("\(title) “\(only.name)”…") { act(only) }
+        } else {
+            Menu(title) {
+                ForEach(choices) { c in Button(c.name) { act(c) } }
+            }
+            .fixedSize()
         }
     }
 
