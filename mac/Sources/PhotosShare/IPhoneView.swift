@@ -24,7 +24,7 @@ struct IPhoneView: View {
                 ContentUnavailableView {
                     Label("Plug in your iPhone", systemImage: "iphone")
                 } description: {
-                    Text("Connect it with a cable and unlock it. For originals (HEIC, not converted JPEGs), set the iPhone’s Settings → Apps → Photos → Transfer to Mac or PC to “Keep Originals”.")
+                    Text("Connect it with a cable and unlock it. For originals (HEIC, not converted JPEGs), set the iPhone’s Settings → Apps → Photos → Transfer to Mac or PC to “Keep Originals”.\n\nOr send photos without a cable from the Photos Share app on the iPhone, while this Mac is sharing on the private (Tailscale) link: they go into “\(model.libraryName)” as they arrive.")
                 }
             case .restricted(let name):
                 ContentUnavailableView("Unlock \(name)", systemImage: "lock.iphone",
@@ -71,6 +71,14 @@ struct IPhoneView: View {
             if !model.isSystem {
                 Label("“\(model.libraryName)” isn’t the System Photo Library, so photos can’t be added to it directly: Photos will quit and reopen with “\(model.libraryName)” to import them, and stays on it afterwards. Live Photos still arrive as Live Photos. To switch Photos back, hold Option while opening it.",
                       systemImage: "info.circle")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .padding(.horizontal, 16).padding(.bottom, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if InboxModel.shared.added > 0 || InboxModel.shared.lastProblem != nil {
+                Label("From the iPhone app: \(InboxModel.shared.added) added"
+                      + (InboxModel.shared.lastProblem.map { ". Last problem: \($0)" } ?? ""),
+                      systemImage: "arrow.down.circle")
                     .font(.callout).foregroundStyle(.secondary)
                     .padding(.horizontal, 16).padding(.bottom, 8)
                     .frame(maxWidth: .infinity, alignment: .leading)

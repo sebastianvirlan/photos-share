@@ -39,6 +39,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { @MainActor in await CreateSpike.run(manifest) }
         } else if let dir = ProcessInfo.processInfo.environment["PS_WINDOW_SNAPSHOT"] {
             Task { @MainActor in await WindowSnapshot.run(into: dir) }
+        } else {
+            // Photos sent from the iPhone app go into the library as they arrive.
+            Task { @MainActor in InboxModel.shared.start() }
         }
     }
 
