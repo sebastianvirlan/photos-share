@@ -144,7 +144,12 @@ def create_app(col: Collection, video_mode: str, downloads: bool = False,
             items = body.get("items") if isinstance(body, dict) else None
             if not isinstance(items, list):
                 return JSONResponse({"error": "Expected {items: [...]}."}, status_code=400)
-            have = await asyncio.to_thread(inbox.have, items)
+            try:
+                have = await asyncio.to_thread(inbox.have, items)
+            except Exception as e:  # noqa: BLE001 - e.g. macOS blocking the library: sending still works
+                log.warning("Couldn't check the library for the iPhone app: %s", e)
+                return {"have": [], "error": "The Mac couldn’t read its photo library to see what "
+                                             "it already has (Full Disk Access?). Sending still works."}
             return {"have": have}
 
         @app.put("/api/inbox/{item_id}/{filename}")

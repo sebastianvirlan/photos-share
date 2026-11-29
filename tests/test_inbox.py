@@ -98,3 +98,11 @@ def test_sharing_mode_decides_whether_photos_can_be_sent(libs_dir, monkeypatch):
         except Exception:
             pass
         assert (seen.get("inbox") is not None) is has, mode
+
+
+def test_check_says_when_the_library_cant_be_read(client, monkeypatch):
+    def blocked(path):
+        raise OSError("Operation not permitted")
+    monkeypatch.setattr(inbox_mod.iphone, "library_items", blocked)
+    out = client.post("/api/inbox/check", json={"items": [{"id": "a", "name": "x", "size": 1}]}).json()
+    assert out["have"] == [] and "Full Disk Access" in out["error"]
