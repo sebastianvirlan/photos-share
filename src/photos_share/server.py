@@ -219,6 +219,12 @@ def create_app(col: Collection, video_mode: str, downloads: bool = False,
             "people": _people_json(lib),
         }
 
+    @app.get("/api/libraries/{lib_id}/info/{uuid}")
+    def photo_info(lib_id: str, uuid: str):
+        """What the iPhone app's Info panel shows: file name and size, camera and settings."""
+        lib, asset = lookup(lib_id, uuid)
+        return _info_json(lib, asset)
+
     @app.get("/thumb/{lib_id}/{uuid}")
     def thumb(lib_id: str, uuid: str, size: str = ""):
         lib, asset = lookup(lib_id, uuid)
@@ -346,6 +352,26 @@ def _asset_json(a: Asset) -> dict:
         out["p"] = list(a.persons)
     if a.is_hidden:
         out["hd"] = True  # the page shows these only under "Hidden", like Photos
+    return out
+
+
+def _info_json(lib: Library, a: Asset) -> dict:
+    out = {"name": a.filename, "width": a.width, "height": a.height, "edited": bool(a.edited)}
+    rel = a.original or a.edited
+    if rel:
+        try:
+            out["bytes"] = (lib.path / rel).stat().st_size
+        except OSError:
+            pass
+    e = a.exif or {}
+    make, model = (e.get("make") or "").strip(), (e.get("model") or "").strip()
+    # "Apple iPhone 15 Pro", but not "Canon Canon EOS R6"
+    camera = model if make and model.lower().startswith(make.lower()) else " ".join(x for x in (make, model) if x)
+    if camera:
+        out["camera"] = camera
+    for key in ("lens", "focal", "aperture", "iso", "shutter", "fps", "duration", "codec"):
+        if e.get(key) is not None:
+            out[key] = e[key]
     return out
 
 

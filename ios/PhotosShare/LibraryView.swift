@@ -108,6 +108,19 @@ final class LibraryModel {
 
     func assets(of album: Album) -> [Asset] { album.uuids.compactMap { byUUID[$0] } }
 
+    /// Photos taken on today's date in earlier years, oldest first.
+    var onThisDay: [Asset] {
+        let c = Calendar.current.dateComponents([.year, .month, .day], from: .now)
+        let today = String(format: "%02d-%02d", c.month ?? 0, c.day ?? 0)   // "11-29", local
+        let year = c.year ?? 0
+        return photos.filter { a in
+            a.d.count >= 10 && a.d.dropFirst(5).prefix(5) == today && Int(a.d.prefix(4)).map { $0 < year } == true
+        }
+    }
+
+    /// Photos with a location.
+    var located: [Asset] { photos.filter { $0.g?.count == 2 } }
+
     func assets(of person: Person) -> [Asset] {
         guard let i = detail?.people.firstIndex(of: person) else { return [] }
         return photos.filter { $0.p?.contains(i) ?? false }
@@ -123,6 +136,10 @@ struct PhotoGrid: View {
     let downloads: Bool
     /// An item to bring into view (the first of the month picked in Months).
     var jump: String? = nil
+    /// Select's state, when the screen around the grid shows its buttons (the Photos tab,
+    /// whose bar belongs to the library screen). Otherwise the grid shows them itself.
+    var selection: GridSelection? = nil
+    @State private var own = GridSelection()
     @State private var open: Opened?
     /// The item shown in the viewer, kept in step as you swipe there.
     @State private var viewing: String?
@@ -130,12 +147,17 @@ struct PhotoGrid: View {
 
     /// The photo that was tapped: the grid doesn't move for it (it would make the opening jump).
     @State private var tapped: String?
+
+    private var sel: GridSelection { selection ?? own }
+
     var body: some View {
+        let sel = sel
         PhotoCollection(libraryID: libraryID, assets: assets, app: app, zoom: zoom, jump: jump,
                         // Swiping in the viewer moves the grid along underneath, so closing
                         // zooms back into a tile that's on screen.
                         follow: open != nil && viewing != tapped ? viewing : nil,
-                        summary: summary) { i in
+                        summary: summary, selecting: sel.selecting, selected: sel.selected,
+                        onToggle: { sel.toggle($0) }) { i in
             tapped = assets[i].id
             viewing = assets[i].id
             open = Opened(index: i)
@@ -150,11 +172,40 @@ struct PhotoGrid: View {
                 open = Opened(index: i)
             }
         }
+        .task {
+            if let n = DebugLaunch.select, selection == nil || !sel.selecting {
+                sel.selecting = true
+                sel.selected = Set(assets.suffix(n).map(\.id))
+            }
+        }
         .overlay {
             if assets.isEmpty {
                 ContentUnavailableView("Nothing here", systemImage: "photo")
             }
         }
+        .overlay {
+            if let note = sel.working ?? sel.message {
+                HStack(spacing: 10) {
+                    if sel.working != nil { ProgressView() }
+                    Text(note).font(.subheadline.weight(.medium))
+                }
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                .glassEffect()
+                .transition(.opacity)
+            }
+        }
+        .toolbar {
+            if selection == nil && !assets.isEmpty {
+                SelectionToolbar(selection: sel) { share in
+                    if let api = app.api { sel.act(share: share, api: api, libraryID: libraryID, assets: assets, downloads: downloads) }
+                }
+            }
+        }
+        .toolbar(sel.selecting && selection == nil ? .hidden : .automatic, for: .tabBar)
+        .sheet(isPresented: Binding(get: { sel.sharing != nil }, set: { if !$0 { sel.sharing = nil } })) {
+            if let files = sel.sharing { ShareSheet(items: files).presentationDetents([.medium, .large]) }
+        }
+        .onDisappear { if selection == nil { own.end() } }
         // Opens like Photos: the photo zooms out of its tile, and a swipe down sends it back.
         .fullScreenCover(item: $open) { _ in
             ViewerView(libraryID: libraryID, assets: assets, current: $viewing, downloads: downloads)
@@ -177,6 +228,8 @@ struct Tile: View {
     @Environment(AppModel.self) private var app
     let libraryID: String
     let asset: Asset
+    /// While picking photos: whether this one is picked (nil when not picking).
+    var picked: Bool? = nil
 
     var body: some View {
         if let api = app.api {
@@ -188,9 +241,21 @@ struct Tile: View {
                     }
                 }
                 .overlay(alignment: .bottomTrailing) {
-                    if asset.isVideo {
+                    if asset.isVideo && picked != true {
                         Image(systemName: "play.fill").font(.caption2).foregroundStyle(.white)
                             .shadow(radius: 2).padding(5)
+                    }
+                }
+                .overlay {
+                    if picked == true { Color.white.opacity(0.2) }
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if picked == true {
+                        Image(systemName: "checkmark.circle.fill")
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(.white, Color.accentColor)
+                            .font(.title3)
+                            .padding(4)
                     }
                 }
                 .contentShape(Rectangle())
@@ -208,6 +273,7 @@ struct AlbumsGrid: View {
     /// The folder shown; empty = the top level.
     var path: [String] = []
     @State private var debugHidden = DebugLaunch.hidden
+    @State private var debugPlaces = false
 
     /// What this level holds, folders and albums together, in the order Photos' sidebar shows
     /// them. Without an order (older servers): folders by name first, then albums as sent.
@@ -287,6 +353,31 @@ struct AlbumsGrid: View {
                         .buttonStyle(.plain)
                     }
                 }
+                if path.isEmpty {
+                    let located = model.located
+                    if !located.isEmpty {
+                        NavigationLink {
+                            PlacesView(model: model)
+                        } label: {
+                            AlbumCell(title: "Places", detail: located.count.formatted(),
+                                      cover: located.last.map { app.api?.thumbURL(model.id, $0.u) } ?? nil,
+                                      symbol: "map")
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    let today = model.onThisDay
+                    if !today.isEmpty {
+                        NavigationLink {
+                            PhotoGrid(libraryID: model.id, assets: today, downloads: model.detail?.downloads ?? false)
+                                .navigationTitle("On This Day")
+                                .navigationBarTitleDisplayMode(.inline)
+                        } label: {
+                            AlbumCell(title: "On This Day", detail: today.count.formatted(),
+                                      cover: app.api?.thumbURL(model.id, MonthGroup.cover(today).u), symbol: "calendar")
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
                 if showsHidden {
                     NavigationLink {
                         HiddenAlbum(model: model)
@@ -300,7 +391,9 @@ struct AlbumsGrid: View {
             .padding()
         }
         .navigationDestination(isPresented: $debugHidden) { HiddenAlbum(model: model) }
+        .navigationDestination(isPresented: $debugPlaces) { PlacesView(model: model) }
         .task {
+            if path.isEmpty, DebugLaunch.places { debugPlaces = true }
             // Debug only: open a folder by name (PS_FOLDER), to check folder screens.
             if path.isEmpty, let name = DebugLaunch.folder,
                entries.contains(where: { if case .folder(name, _) = $0 { true } else { false } }) {
@@ -311,7 +404,7 @@ struct AlbumsGrid: View {
             AlbumsGrid(model: model, path: [name]).navigationTitle(name).navigationBarTitleDisplayMode(.inline)
         }
         .overlay {
-            if entries.isEmpty && !showsHidden {
+            if entries.isEmpty && !showsHidden && (!path.isEmpty || model.located.isEmpty) {
                 ContentUnavailableView(path.isEmpty ? "No albums" : "Empty folder", systemImage: "rectangle.stack")
             }
         }

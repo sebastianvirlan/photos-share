@@ -18,6 +18,7 @@ struct ViewerView: View {
     @State private var saving = false
     @State private var message: String?
     @State private var sharing: [URL]?
+    @State private var showingInfo = false
 
     init(libraryID: String, assets: [Asset], current: Binding<String?>, downloads: Bool) {
         self.libraryID = libraryID
@@ -48,6 +49,12 @@ struct ViewerView: View {
         .statusBarHidden(!chrome)
         .accessibilityAction(.escape) { dismiss() }   // VoiceOver's close gesture; swipe down otherwise
         .task { if DebugLaunch.save { act(share: false) } }
+        .sheet(isPresented: $showingInfo) {
+            if let asset {
+                InfoSheet(libraryID: libraryID, asset: asset).presentationDetents([.medium, .large])
+            }
+        }
+        .task { if DebugLaunch.info { try? await Task.sleep(for: .seconds(1.5)); showingInfo = true } }
         .sheet(isPresented: Binding(get: { sharing != nil }, set: { if !$0 { sharing = nil } })) {
             if let sharing { ShareSheet(items: sharing).presentationDetents([.medium, .large]) }
         }
@@ -86,6 +93,8 @@ struct ViewerView: View {
             if asset?.isFavorite == true {
                 Image(systemName: "heart.fill").foregroundStyle(.pink)
             }
+            Button { showingInfo = true } label: { Image(systemName: "info.circle") }
+                .accessibilityLabel("Info")
             Button { act(share: false) } label: {
                 if saving { ProgressView() } else { Image(systemName: "square.and.arrow.down") }
             }
@@ -422,7 +431,7 @@ private struct LoopingPlayer: UIViewRepresentable {
     }
 }
 
-private struct ShareSheet: UIViewControllerRepresentable {
+struct ShareSheet: UIViewControllerRepresentable {
     let items: [URL]
     func makeUIViewController(context: Context) -> UIActivityViewController {
         UIActivityViewController(activityItems: items, applicationActivities: nil)

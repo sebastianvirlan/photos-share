@@ -257,3 +257,15 @@ def test_album_folder_is_sent_when_it_has_one(make_client, fake_id):
     assert albums[0]["folder"] == "Travel / 2024"
     assert albums[0]["order"] == [3, 1, 2]                   # its place in Photos' sidebar
     assert all("folder" not in al for al in albums[1:])     # none for albums outside folders
+
+
+def test_photo_info_for_the_iphone_app(client, fake_id):
+    client.get(f"/api/libraries/{fake_id}")
+    info = client.get(f"/api/libraries/{fake_id}/info/P1").json()
+    assert info["name"] == "IMG_0001.JPG" and info["width"] == 64 and info["bytes"] > 0
+    assert info["camera"] == "Apple iPhone 15 Pro"         # the make isn't said twice
+    assert info["aperture"] == 1.78 and info["iso"] == 64 and info["shutter"] == 0.00833
+    plain = client.get(f"/api/libraries/{fake_id}/info/P2").json()
+    assert "camera" not in plain and plain["edited"] is True
+    assert client.get(f"/api/libraries/{fake_id}/info/HD").status_code == 404   # hidden: not shared
+    assert client.get(f"/api/libraries/{fake_id}/info/nope").status_code == 404

@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 CACHE_ROOT = Path.home() / "Library" / "Caches" / "photos-share"
-INDEX_VERSION = 6  # 5: albums gathered from each photo; 6: albums in Photos' sidebar order
+INDEX_VERSION = 7  # 5: albums gathered from each photo; 6: albums in Photos' sidebar order; 7: camera details
 log = logging.getLogger("photos_share")
 
 # Opening a library reads a large DB from a spinning disk; do one at a time.
@@ -42,6 +42,7 @@ class Asset:
     place: str | None = None  # e.g. "Bucharest, Romania"
     persons: tuple[int, ...] = ()  # indexes into Library.people
     is_hidden: bool = False  # in Photos' Hidden album; only shared with --hidden
+    exif: dict | None = None  # camera, lens and settings as Photos recorded them (see _exif)
 
 
 # One letter per media type, so the per-asset payload stays small.
@@ -197,6 +198,7 @@ class Library:
                 "edited": rel(p.path_edited),
                 "live": rel(p.path_live_photo) if p.live_photo else None,
                 "filename": p.original_filename,
+                "exif": _exif(p),
             })
         albums = albums_from(album_members, {a["uuid"]: a["date"] for a in assets})
         data = {"version": INDEX_VERSION, "fingerprint": fingerprint,
@@ -282,6 +284,22 @@ class Library:
                         index.setdefault(n.split("_", 1)[0], []).append(d / n)
             self._derivs = index
         return index
+
+
+def _exif(p) -> dict | None:
+    """The camera details Photos keeps for a photo (read from its database, not the file):
+    only the ones it has."""
+    try:
+        e = p.exif_info
+    except Exception:  # noqa: BLE001 - one odd photo shouldn't stop the index
+        return None
+    if e is None:
+        return None
+    out = {"make": e.camera_make, "model": e.camera_model, "lens": e.lens_model,
+           "focal": e.focal_length, "aperture": e.aperture, "iso": e.iso,
+           "shutter": e.shutter_speed, "fps": e.fps, "duration": e.duration, "codec": e.codec}
+    out = {k: v for k, v in out.items() if v not in (None, "", 0)}
+    return out or None
 
 
 def _collect_albums(p, into: dict[str, dict]) -> None:

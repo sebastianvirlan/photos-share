@@ -55,6 +55,8 @@ struct YearGroup: Identifiable, Hashable {
 struct PhotosTab: View {
     let model: LibraryModel
     @Binding var zoom: Zoom
+    /// Select's state; its buttons are in the library screen's bar.
+    let selection: GridSelection
     @State private var monthJump: String?
     @State private var photoJump: String?
     /// Set when a year or month card changes the view, rather than the switch at the top.
@@ -82,7 +84,7 @@ struct PhotosTab: View {
                 }
             case .all:
                 PhotoGrid(libraryID: model.id, assets: model.shown,
-                          downloads: model.detail?.downloads ?? false, jump: photoJump)
+                          downloads: model.detail?.downloads ?? false, jump: photoJump, selection: selection)
             }
         }
         // Soft: the frosting under the top bar fades out downwards, as in Photos.
