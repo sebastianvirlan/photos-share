@@ -101,7 +101,7 @@ def test_mark_creates_unique_album_in_batches(monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, "photoscript", fake)
     items = [item(str(i)) for i in range(450)]
     assert dedupe.mark(tmp_path / "S.photoslibrary", items, "Safe") == 450
-    assert calls["album"] == "Safe (3)" and calls["added"] == [200, 200, 50] and calls["spotlit"]
+    assert calls["album"] == "Safe (3)" and calls["added"] == [400, 50] and calls["spotlit"]
 
 
 def _fake_photoscript(monkeypatch, photo, add=lambda photos: photos):
