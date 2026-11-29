@@ -161,7 +161,8 @@ enum WindowSnapshot {
                     inside: [String]) -> AcrossLibrary {
             .init(name: name, path: "/Volumes/Drive/Photolibraries/\(name).photoslibrary", total: total,
                   pictures: total - copies, within_copies: copies, unique: unique, shared: total - copies - unique,
-                  edited_here: edited, shared_with: with, contained_in: inside, is_system: name == "Main Library")
+                  edited_here: edited, shared_with: with, contained_in: inside, is_system: name == "Main Library",
+                  pending: name == "Wedding" ? 12 : 0)
         }
         AcrossModel.shared.showForSnapshot(AcrossReport(libraries: [
             across("Main Library", total: 48_210, unique: 30_114, edited: 0, copies: 212,
@@ -184,8 +185,8 @@ enum WindowSnapshot {
             }
             return [group([copy("Main Library", 1), copy("iPhone 13 Backup", 1), copy("Trips", 1)]),
                     group([copy("Main Library", 2), copy("Wedding", 2, edited: true)]),
-                    group([copy("Main Library", 3, marked: true), copy("iPhone 13 Backup", 3)])]
-        }(), distinct: 50_012, in_several: 14_800, total: 66_773))
+                    group([copy("1st June 2024", 3), copy("iPhone 13 Backup", 3)])]
+        }(), distinct: 50_012, in_several: 14_800, total: 66_773, pending: 12))
 
         // Only the tools asked for; the iPhone tab never (it shows a real phone's photos).
         let only = ProcessInfo.processInfo.environment["PS_WINDOW_TOOLS"]?.split(separator: ",").map(String.init)

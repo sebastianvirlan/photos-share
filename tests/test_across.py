@@ -88,7 +88,7 @@ def test_suggests_the_biggest_library_when_nothing_else_differs():
     g = across.analyse(libs)["groups"][0]
     assert g["keep"][1].item.uuid == "b1"
     libs[1] = ("B", [P(item("b1", "F1"), marked=True), P(item("b2", "F2"))])
-    assert across.analyse(libs)["groups"][0]["keep"][1].item.uuid == "a1"   # never one marked to go
+    assert across.analyse(libs)["groups"] == []     # B's copy is on its way out: A's is the only one
 
 
 def test_removes_the_other_copies():
@@ -134,3 +134,25 @@ def test_marking_albums_are_recognised():
     assert across.is_marking_album("Duplicates to delete")
     assert across.is_marking_album(across.ALBUM)
     assert not across.is_marking_album("Trips") and not across.is_marking_album(None)
+
+
+def test_copies_marked_to_delete_count_as_gone():
+    libs = [("A", [P(item("a1", "F1"), marked=True), P(item("a2", "F2"))]), ("B", [P(item("b1", "F1"))])]
+    r = across.analyse(libs)
+    a, b = by_name(r)["A"], by_name(r)["B"]
+    assert a["total"] == 1 and a["pending"] == 1 and r["pending"] == 1
+    assert b["unique"] == 1 and r["groups"] == []          # B's copy is the only one left
+
+
+def test_after_a_removal_every_library_reflects_it():
+    libs = [("A", [P(item("a1", "F1")), P(item("a2", "F2"))]),          # A: marked in an album
+            ("B", [P(item("b1", "F1")), P(item("b2", "F2"))]),          # B: kept
+            ("S", [P(item("s1", "F2"))])]                               # S: System library, deleted
+    before = by_name(across.analyse(libs))
+    assert before["B"]["unique"] == 0 and before["B"]["shared"] == 2
+    removed = {0: [libs[0][1][0].item, libs[0][1][1].item], 2: [libs[2][1][0].item]}
+    now = across.analyse(across.after(libs, removed, marked={0}))
+    libs_now = by_name(now)
+    assert libs_now["A"]["total"] == 0 and libs_now["A"]["pending"] == 2
+    assert libs_now["S"]["total"] == 0 and libs_now["S"]["pending"] == 0
+    assert libs_now["B"]["unique"] == 2 and libs_now["B"]["shared"] == 0 and now["groups"] == []

@@ -84,9 +84,9 @@ struct AcrossView: View {
                 results(r)
             } else {
                 ContentUnavailableView {
-                    Label("Compare libraries", systemImage: "square.stack.3d.up")
+                    Label("Duplicates across libraries", systemImage: "square.stack.3d.up")
                 } description: {
-                    Text("See which photos several libraries share, which exist in only one, and which libraries are wholly inside another. Photos are matched as Clean Up matches them, by Photos’ fingerprint of each original. Nothing is changed.")
+                    Text("Finds the pictures that are in more than one library, so you can keep each in one. Photos are matched as Clean Up matches them, by Photos’ fingerprint of each original. Nothing changes until you remove copies.")
                 }
             }
         }
@@ -94,11 +94,7 @@ struct AcrossView: View {
 
     private func results(_ r: AcrossReport) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("\(r.total.formatted()) photos in \(r.libraries.count) libraries are \(r.distinct.formatted()) different pictures")
-                    .font(.headline)
-                Text("\(r.in_several.formatted()) pictures are in more than one library. Merged into one library, they’d take \(r.distinct.formatted()) photos.")
-                    .font(.callout).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 6) {
                 if case .failed(let message) = model.state {
                     Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).font(.caption)
                 }
@@ -107,46 +103,11 @@ struct AcrossView: View {
                         .foregroundStyle(m.ok ? Color.green : Color.orange).font(.callout)
                         .textSelection(.enabled)
                 }
+                LibrarySummary(report: r)
             }
             .padding(.horizontal, 24).padding(.vertical, 12)
-
-            Table(r.libraries, selection: $model.selected) {
-                TableColumn("Library") { lib in
-                    Label(lib.name, systemImage: lib.contained_in.isEmpty ? "photo.stack" : "checkmark.circle.fill")
-                        .foregroundStyle(lib.contained_in.isEmpty ? Color.primary : Color.green)
-                }
-                .width(min: 160, ideal: 220)
-                TableColumn("Photos") { Text($0.total.formatted()).monospacedDigit() }
-                    .width(70)
-                TableColumn("Only Here") { lib in
-                    Text(lib.unique.formatted()).monospacedDigit()
-                        .foregroundStyle(lib.unique > 0 ? Color.orange : Color.secondary)
-                }
-                .width(80)
-                TableColumn("Also Elsewhere") { Text($0.shared.formatted()).monospacedDigit() }
-                    .width(100)
-                TableColumn("Edits Only Here") { lib in
-                    Text(lib.edited_here.formatted()).monospacedDigit()
-                        .foregroundStyle(lib.edited_here > 0 ? Color.orange : Color.secondary)
-                }
-                .width(110)
-                TableColumn("Copies Inside") { lib in
-                    Text(lib.within_copies.formatted()).monospacedDigit()
-                        .foregroundStyle(.secondary)
-                }
-                .width(90)
-            }
-            // As tall as its rows (up to about eight), so the details below get the room.
-            .frame(height: CGFloat(min(r.libraries.count, 8)) * 26 + 40)
-
             Divider()
-            if let lib = r.libraries.first(where: { $0.id == model.selected }) {
-                LibraryDetail(model: model, lib: lib, others: r.libraries.filter { $0.id != lib.id })
-            } else {
-                Text("Select a library to see what it shares, and what only it has.")
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
+            PictureList(model: model, report: r)
         }
     }
 
@@ -189,102 +150,55 @@ struct AcrossView: View {
     }
 }
 
-/// One library: what it means for the merge, who it shares with, and a look at what only it has.
-private struct LibraryDetail: View {
-    let model: AcrossModel
-    let lib: AcrossLibrary
-    let others: [AcrossLibrary]
+/// Each library's numbers, collapsed to one line until opened.
+private struct LibrarySummary: View {
+    let report: AcrossReport
+    @AppStorage("acrossSummaryOpen") private var open = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                verdict
-                actions
-                if !lib.shared_with.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Shares photos with").font(.subheadline.weight(.semibold))
-                        ForEach(lib.shared_with, id: \.name) { s in
-                            HStack(spacing: 10) {
-                                Text(s.name).frame(width: 200, alignment: .leading).lineLimit(1)
-                                ProgressView(value: Double(s.count), total: Double(max(lib.pictures, 1)))
-                                    .frame(width: 220)
-                                Text("\(s.count.formatted()) of \(lib.pictures.formatted())")
-                                    .font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                            }
-                        }
-                    }
+        let r = report
+        DisclosureGroup(isExpanded: $open) {
+            Table(r.libraries) {
+                TableColumn("Library") { lib in
+                    Label(lib.name, systemImage: lib.contained_in.isEmpty ? "photo.stack" : "checkmark.circle.fill")
+                        .foregroundStyle(lib.contained_in.isEmpty ? Color.primary : Color.green)
+                        .help(lib.contained_in.isEmpty ? lib.path
+                              : "Every photo, with its edits, is also in " + lib.contained_in.joined(separator: ", "))
                 }
-                PicturesInSeveral(model: model, lib: lib)
-            }
-            .padding(.horizontal, 24).padding(.vertical, 14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    @ViewBuilder private var verdict: some View {
-        if !lib.contained_in.isEmpty {
-            Label("Every photo in “\(lib.name)”, with its edits, is also in \(names(lib.contained_in)). Nothing needs importing from it.",
-                  systemImage: "checkmark.circle.fill")
-                .foregroundStyle(.green)
-        } else if lib.unique == 0 && lib.edited_here == 0 {
-            Label("Every photo in “\(lib.name)” is also in another library, spread across several.",
-                  systemImage: "checkmark.circle")
-                .foregroundStyle(.green)
-        } else {
-            VStack(alignment: .leading, spacing: 4) {
-                if lib.unique > 0 {
-                    Label("\(lib.unique.formatted()) photos exist only in “\(lib.name)”: no other library has them.",
-                          systemImage: "exclamationmark.circle.fill")
-                        .foregroundStyle(.orange)
+                .width(min: 160, ideal: 220)
+                TableColumn("Photos") { Text($0.total.formatted()).monospacedDigit() }
+                    .width(70)
+                TableColumn("Only Here") { lib in
+                    Text(lib.unique.formatted()).monospacedDigit()
+                        .foregroundStyle(lib.unique > 0 ? Color.orange : Color.secondary)
                 }
-                if lib.edited_here > 0 {
-                    Label("\(lib.edited_here.formatted()) photos are elsewhere too, but their edits are only here.",
-                          systemImage: "slider.horizontal.3")
-                        .foregroundStyle(.orange)
+                .width(80)
+                TableColumn("Also Elsewhere") { Text($0.shared.formatted()).monospacedDigit() }
+                    .width(100)
+                TableColumn("Edits Only Here") { lib in
+                    Text(lib.edited_here.formatted()).monospacedDigit()
+                        .foregroundStyle(lib.edited_here > 0 ? Color.orange : Color.secondary)
                 }
+                .width(105)
+                TableColumn("Copies Inside") { Text($0.within_copies.formatted()).monospacedDigit().foregroundStyle(.secondary) }
+                    .width(90)
+                TableColumn("To Delete") { lib in
+                    Text((lib.pending ?? 0).formatted()).monospacedDigit()
+                        .foregroundStyle((lib.pending ?? 0) > 0 ? Color.orange : Color.secondary)
+                        .help("Copies in a “safe to delete” album, waiting for you to delete them in Photos. They’re already counted as gone.")
+                }
+                .width(75)
+            }
+            .frame(height: CGFloat(min(r.libraries.count, 10)) * 26 + 40)
+            .padding(.top, 6)
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(r.total.formatted()) photos in \(r.libraries.count) libraries are \(r.distinct.formatted()) different pictures")
+                    .font(.headline)
+                Text("\(r.in_several.formatted()) pictures are in more than one library"
+                     + ((r.pending ?? 0) > 0 ? " · \((r.pending ?? 0).formatted()) copies waiting to be deleted in Photos" : ""))
+                    .font(.callout).foregroundStyle(.secondary)
             }
         }
-        if lib.within_copies > 0 {
-            Text("\(lib.within_copies.formatted()) photos are copies of others in the same library.")
-                .font(.caption).foregroundStyle(.secondary)
-        }
-    }
-
-    /// What can be done about it, each in the tool that does it.
-    @ViewBuilder private var actions: some View {
-        let holders = others.filter { lib.contained_in.contains($0.name) }
-        HStack(spacing: 10) {
-            if !holders.isEmpty {
-                destinationButton("Clean Up Against", holders) { model.openCleanUp(lib, against: $0) }
-                    .help("Compare “\(lib.name)” again, checking every file, then remove it or its photos.")
-            }
-            if lib.unique > 0 || lib.edited_here > 0 {
-                destinationButton("Import Into", others) { model.openImport(from: lib, into: $0) }
-                    .help("Open Import with only the photos the chosen library doesn’t have yet.")
-            }
-            if lib.within_copies > 0 {
-                Button("Find Duplicates in “\(lib.name)”…") { model.openDuplicates(lib) }
-                    .help("Scan “\(lib.name)” for the copies inside it, to merge them.")
-            }
-        }
-    }
-
-    /// One button when there's one choice, else a menu of the libraries.
-    @ViewBuilder
-    private func destinationButton(_ title: String, _ choices: [AcrossLibrary],
-                                   _ act: @escaping (AcrossLibrary) -> Void) -> some View {
-        if choices.count == 1, let only = choices.first {
-            Button("\(title) “\(only.name)”…") { act(only) }
-        } else {
-            Menu(title) {
-                ForEach(choices) { c in Button(c.name) { act(c) } }
-            }
-            .fixedSize()
-        }
-    }
-
-    private func names(_ list: [String]) -> String {
-        let quoted = list.map { "“\($0)”" }
-        return quoted.count <= 1 ? (quoted.first ?? "") : quoted.dropLast().joined(separator: ", ") + " and " + quoted.last!
     }
 }
