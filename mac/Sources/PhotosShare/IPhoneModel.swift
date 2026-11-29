@@ -69,6 +69,7 @@ final class IPhoneModel: NSObject {
         guard !busy else { return }
         library = url
         UserDefaults.standard.set(url?.path, forKey: "iphoneLibrary")
+        InboxModel.shared.writeConfig(library: url)     // photos sent from the iPhone app go there too
         inLibrary = []
         selection = []
         libraryChecked = false
