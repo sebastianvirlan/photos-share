@@ -8,6 +8,7 @@ struct PhotosShareApp: App {
     @State private var cleanup = CleanupModel.shared
     @State private var importer = ImportModel.shared
     @State private var duplicates = DuplicatesModel.shared
+    @State private var iphone = IPhoneModel.shared
 
     init() {
         MainActor.assumeIsolated { Snapshot.runIfRequested() }
@@ -17,7 +18,7 @@ struct PhotosShareApp: App {
 
     var body: some Scene {
         Window("Photos Share", id: "main") {
-            MainView(nav: nav, share: share, importer: importer, cleanup: cleanup, duplicates: duplicates)
+            MainView(nav: nav, share: share, importer: importer, iphone: iphone, cleanup: cleanup, duplicates: duplicates)
         }
         .commands {
             CommandMenu("Tools") {
