@@ -9,19 +9,37 @@ struct ShareView: View {
 
     var body: some View {
         Form {
-            Section("Library") {
-                LabeledContent {
-                    Button("Choose…") { choose() }.disabled(model.isActive)
-                } label: {
-                    if let path = model.path {
-                        Label(URL(fileURLWithPath: path).lastPathComponent,
-                              systemImage: path.hasSuffix(".photoslibrary") ? "photo.stack" : "folder")
-                        Text(path).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                            .truncationMode(.middle)
-                    } else {
-                        Text("Choose a Photos library, or a folder that contains several.")
-                            .foregroundStyle(.secondary)
+            Section {
+                ForEach(model.paths, id: \.self) { path in
+                    let url = URL(fileURLWithPath: path)
+                    let isLibrary = path.hasSuffix(".photoslibrary")
+                    let found = FileManager.default.fileExists(atPath: path)
+                    LabeledContent {
+                        Button("Remove", systemImage: "minus.circle") { model.paths.removeAll { $0 == path } }
+                            .labelStyle(.iconOnly)
+                            .buttonStyle(.borderless)
+                            .disabled(model.isActive)
+                            .help("Stop sharing this one")
+                    } label: {
+                        Label(url.deletingPathExtension().lastPathComponent,
+                              systemImage: isLibrary ? "photo.stack" : "folder")
+                        Text(found ? (isLibrary ? path : "Every library in this folder · \(path)")
+                                   : "Not found (drive not connected?) · \(path)")
+                            .font(.caption).foregroundStyle(found ? Color.secondary : Color.orange)
+                            .lineLimit(1).truncationMode(.middle)
                     }
+                }
+                if model.paths.isEmpty {
+                    Text("Add the Photos libraries to share, or folders that hold them.")
+                        .foregroundStyle(.secondary)
+                }
+                Button("Add Libraries…") { choose() }.disabled(model.isActive)
+            } header: {
+                Text("Libraries")
+            } footer: {
+                if model.paths.count > 1 || model.paths.contains(where: { !$0.hasSuffix(".photoslibrary") }) {
+                    Text("Viewers see each library separately, in the iPhone app and on the website.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
             }
 
@@ -62,7 +80,7 @@ struct ShareView: View {
                     Text("Start sharing when Photos Share opens")
                     Text("Waits for the library’s drive to connect, for up to three minutes.")
                 }
-                .disabled(model.path == nil)
+                .disabled(model.paths.isEmpty)
                 Toggle("Show sharing in the menu bar", isOn: $model.showInMenuBar)
                 if model.openAtLoginStatus == .requiresApproval {
                     LabeledContent {
@@ -119,7 +137,7 @@ struct ShareView: View {
                             .keyboardShortcut(.defaultAction)
                             .buttonStyle(.borderedProminent)
                             .controlSize(.large)
-                            .disabled(model.path == nil || (model.needsPassword && !model.hasPassword))
+                            .disabled(model.paths.isEmpty || (model.needsPassword && !model.hasPassword))
                     }
                 }
                 .padding(.horizontal, 24).padding(.vertical, 14)
@@ -149,25 +167,33 @@ struct ShareView: View {
         }
     }
 
+    /// Adds libraries, or folders whose libraries are all shared (several at once with ⌘-click).
     private func choose() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = true      // a .photoslibrary is a package, shown as a file
-        panel.allowsMultipleSelection = false
-        panel.message = "Choose a Photos library, or a folder that contains several."
-        panel.prompt = "Choose"
+        panel.allowsMultipleSelection = true
+        panel.message = "Choose Photos libraries, or folders that contain several."
+        panel.prompt = "Add"
         NSApp.activate(ignoringOtherApps: true)
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        let isLibrary = url.pathExtension == "photoslibrary"
-        let hasLibraries = (try? FileManager.default.contentsOfDirectory(atPath: url.path))?
-            .contains { $0.hasSuffix(".photoslibrary") } ?? false
-        guard isLibrary || hasLibraries else {
-            let alert = NSAlert()
-            alert.messageText = "Not a Photos library"
-            alert.informativeText = "“\(url.lastPathComponent)” isn’t a .photoslibrary and doesn’t contain any."
-            alert.runModal()
-            return
+        guard panel.runModal() == .OK else { return }
+        var rejected: [String] = []
+        for url in panel.urls {
+            let isLibrary = url.pathExtension == "photoslibrary"
+            let hasLibraries = (try? FileManager.default.contentsOfDirectory(atPath: url.path))?
+                .contains { $0.hasSuffix(".photoslibrary") } ?? false
+            if isLibrary || hasLibraries {
+                if !model.paths.contains(url.path) { model.paths.append(url.path) }
+            } else {
+                rejected.append(url.lastPathComponent)
+            }
         }
-        model.path = url.path
+        if !rejected.isEmpty {
+            let alert = NSAlert()
+            alert.messageText = rejected.count == 1 ? "Not a Photos library" : "Not Photos libraries"
+            alert.informativeText = rejected.map { "“\($0)”" }.joined(separator: ", ")
+                + " isn’t a .photoslibrary and doesn’t contain any."
+            alert.runModal()
+        }
     }
 }

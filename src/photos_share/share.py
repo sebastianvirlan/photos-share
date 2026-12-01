@@ -29,7 +29,7 @@ class ShareError(Exception):
 
 @dataclass
 class ShareConfig:
-    path: Path
+    path: Path | list[Path]     # libraries, or folders whose libraries are all shared
     only: list[str] = field(default_factory=list)
     screenshots: bool = False
     hidden: bool = False        # include Photos' Hidden album (shown separately)

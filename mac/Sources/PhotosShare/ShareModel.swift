@@ -30,7 +30,8 @@ final class ShareModel {
     enum State: Equatable { case stopped, starting, running(url: String), failed(String) }
 
     private let defaults = UserDefaults.standard
-    var path: String? { didSet { defaults.set(path, forKey: "path") } }
+    /// What's shared: libraries, or folders whose libraries are all shared.
+    var paths: [String] { didSet { defaults.set(paths, forKey: "paths") } }
     var mode: AccessMode { didSet { defaults.set(mode.rawValue, forKey: "mode") } }
     var screenshots: Bool { didSet { defaults.set(screenshots, forKey: "screenshots") } }
     var hidden: Bool { didSet { defaults.set(hidden, forKey: "hidden") } }
@@ -56,7 +57,8 @@ final class ShareModel {
     private var buffer = ""
 
     private init() {
-        path = defaults.string(forKey: "path")
+        // Earlier versions shared one library or folder ("path").
+        paths = defaults.stringArray(forKey: "paths") ?? defaults.string(forKey: "path").map { [$0] } ?? []
         mode = AccessMode(rawValue: defaults.string(forKey: "mode") ?? "") ?? .tailscale
         screenshots = defaults.bool(forKey: "screenshots")
         hidden = defaults.bool(forKey: "hidden")
@@ -92,18 +94,21 @@ final class ShareModel {
     /// At launch: the library may be on a drive that mounts a little after login, so wait for
     /// it (up to three minutes) before starting.
     func startWhenReady() {
-        guard startOnLaunch, !isActive, let path else { return }
+        guard startOnLaunch, !isActive, !paths.isEmpty else { return }
+        let paths = paths
+        let fm = FileManager.default
         waiting = Task {
             let deadline = Date().addingTimeInterval(180)
-            while !FileManager.default.fileExists(atPath: path) && Date() < deadline {
+            // Wait for every one (drives mount a little after login), then share what's there.
+            while !paths.allSatisfy({ fm.fileExists(atPath: $0) }) && Date() < deadline {
                 state = .starting
                 try? await Task.sleep(for: .seconds(5))
                 if Task.isCancelled { return }
             }
             waiting = nil
             if state == .starting && process == nil { state = .stopped }
-            guard FileManager.default.fileExists(atPath: path) else {
-                state = .failed("“\(URL(fileURLWithPath: path).lastPathComponent)” wasn’t found, so sharing didn’t start. Is its drive connected?")
+            guard paths.contains(where: { fm.fileExists(atPath: $0) }) else {
+                state = .failed("None of the libraries to share was found, so sharing didn’t start. Is their drive connected?")
                 return
             }
             start()
@@ -113,8 +118,8 @@ final class ShareModel {
     func savePassword(_ value: String) { Keychain.setPassword(value) }
 
     func start() {
-        guard !isActive, let path else { return }
-        var args = [path, "--machine", "--port", String(port),
+        guard !isActive, !paths.isEmpty else { return }
+        var args = paths + ["--machine", "--port", String(port),
                     "--video", convertVideo ? "convert" : "original"]
         if screenshots { args.append("--screenshots") }
         if hidden { args.append("--hidden") }

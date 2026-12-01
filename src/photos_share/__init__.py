@@ -19,8 +19,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         prog="photos-share",
         description="Share macOS Photos libraries as a Photos-style web page.")
-    parser.add_argument("path", type=Path,
-                        help="a .photoslibrary, or a folder containing several")
+    parser.add_argument("path", type=Path, nargs="+",
+                        help="one or more .photoslibrary, or folders containing several")
     parser.add_argument("--only", action="append", metavar="NAME",
                         help="share only this library (repeatable), e.g. --only 'Final 13 pro'")
     parser.add_argument("--screenshots", action="store_true",

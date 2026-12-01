@@ -28,6 +28,21 @@ def test_only_filter_and_missing_names(libs_dir):
         Collection(libs_dir, Options(), include=["Fake", "Nope"])
 
 
+def test_several_libraries_and_folders_from_anywhere(libs_dir, tmp_path):
+    other = build_library(tmp_path / "elsewhere" / "Trips.photoslibrary")
+    col = Collection([libs_dir / "Fake.photoslibrary", other, libs_dir], Options())
+    # In the order given, each library once (Fake is also in the folder).
+    assert [lib.name for lib in col.libraries.values()] == ["Fake", "Trips", "Second"]
+
+
+def test_a_missing_library_does_not_stop_the_others(libs_dir, tmp_path, caplog):
+    col = Collection([tmp_path / "Drive" / "Gone.photoslibrary", libs_dir / "Fake.photoslibrary"], Options())
+    assert [lib.name for lib in col.libraries.values()] == ["Fake"]
+    assert "Gone.photoslibrary" in caplog.text
+    with pytest.raises(ValueError, match="Not found"):
+        Collection([tmp_path / "a.photoslibrary", tmp_path / "b"], Options())
+
+
 def test_bad_paths(tmp_path):
     with pytest.raises(ValueError, match="Not found"):
         Collection(tmp_path / "missing", Options())
