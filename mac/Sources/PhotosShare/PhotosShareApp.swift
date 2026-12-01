@@ -90,7 +90,7 @@ struct SharingMenu: View {
             Button("Stop Sharing") { share.stop() }
         } else {
             Button("Start Sharing") { share.start() }
-                .disabled(share.path == nil || (share.needsPassword && !share.hasPassword))
+                .disabled(share.paths.isEmpty || (share.needsPassword && !share.hasPassword))
         }
         Divider()
         Button("Open Photos Share…") { MainWindow.show() }

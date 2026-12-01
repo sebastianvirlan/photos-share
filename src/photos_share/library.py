@@ -377,16 +377,27 @@ def _place_name(place) -> str | None:
 
 
 class Collection:
-    """A single library, or every .photoslibrary inside a folder."""
+    """The libraries shared: each root is a .photoslibrary, or a folder whose libraries are all
+    shared. A root that isn't there (its drive not connected) is skipped, as long as another
+    one is."""
 
-    def __init__(self, root: Path, options: Options, include: list[str] | None = None):
-        root = root.expanduser().resolve()
-        if root.suffix == ".photoslibrary":
-            paths = [root]
-        elif root.is_dir():
-            paths = sorted(root.glob("*.photoslibrary"), key=lambda p: p.name.lower())
-        else:
-            raise ValueError(f"Not found: {root}")
+    def __init__(self, root: Path | list[Path], options: Options, include: list[str] | None = None):
+        roots = [Path(r).expanduser().resolve() for r in (root if isinstance(root, list) else [root])]
+        paths: list[Path] = []
+        missing_roots = []
+        for r in roots:
+            if r.suffix == ".photoslibrary" and r.is_dir():
+                paths.append(r)
+            elif r.is_dir():
+                paths += sorted(r.glob("*.photoslibrary"), key=lambda p: p.name.lower())
+            else:
+                missing_roots.append(r)
+        if missing_roots and len(missing_roots) == len(roots):
+            raise ValueError(f"Not found: {', '.join(str(r) for r in missing_roots)}")
+        for r in missing_roots:
+            log.warning("Not found, not shared: %s", r)
+        seen: set[Path] = set()
+        paths = [p for p in paths if not (p in seen or seen.add(p))]
         if include:
             wanted = {n.lower().removesuffix(".photoslibrary") for n in include}
             paths = [p for p in paths if p.stem.lower() in wanted]
@@ -395,7 +406,7 @@ class Collection:
                 raise ValueError(f"Libraries not found: {', '.join(sorted(missing))}")
         paths = [p for p in paths if (p / "database" / "Photos.sqlite").exists()]
         if not paths:
-            raise ValueError(f"No Photos libraries found at {root}")
+            raise ValueError(f"No Photos libraries found at {', '.join(str(r) for r in roots)}")
         self.libraries = {lib.id: lib for lib in (Library(p, options) for p in paths)}
         for lib in self.libraries.values():
             lib.load_cached()
