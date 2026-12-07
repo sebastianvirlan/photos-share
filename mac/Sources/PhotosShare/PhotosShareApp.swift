@@ -101,11 +101,7 @@ struct SharingMenu: View {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if let manifest = EditSpike.requested {
-            Task { @MainActor in await EditSpike.run(manifest) }
-        } else if let manifest = CreateSpike.requested {
-            Task { @MainActor in await CreateSpike.run(manifest) }
-        } else if let dir = ProcessInfo.processInfo.environment["PS_WINDOW_SNAPSHOT"] {
+        if let dir = ProcessInfo.processInfo.environment["PS_WINDOW_SNAPSHOT"] {
             Task { @MainActor in await WindowSnapshot.run(into: dir) }
         } else {
             // Photos sent from the iPhone app go into the library as they arrive.
