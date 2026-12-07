@@ -81,15 +81,40 @@ class Result:
                 + len(self.needs_review))
 
 
+EDITED_SUFFIX = "_edited"   # how an edited photo's exported file is named (osxphotos' default)
+
+
+def _edited_copy_key(name: str | None, date: str):
+    """(name without extension, moment) of a flattened edited copy, e.g. "img_1_edited.jpeg"."""
+    if not name or not date:
+        return None
+    stem = name.rsplit(".", 1)[0]
+    return (stem, _instant(date)) if stem.endswith(EDITED_SUFFIX) else None
+
+
 def match(source: list[Item], dest: list[Item]) -> Result:
-    """Match by content fingerprint first, then by (filename, size, date)."""
+    """Match by content fingerprint first, then by (filename, size, date).
+
+    An edited source photo whose DEST copy is unedited still counts as matched when DEST also
+    has its edit as a separate, flattened copy: "<name>_edited.<ext>" from the same moment."""
     by_fp: dict[str, list[Item]] = defaultdict(list)
     by_key: dict[tuple, list[Item]] = defaultdict(list)
+    edited_copies: set = set()
     for d in dest:
         if d.fingerprint:
             by_fp[d.fingerprint].append(d)
         if d.fallback_key:
             by_key[d.fallback_key].append(d)
+        if k := _edited_copy_key(d.filename, d.date):
+            edited_copies.add(k)
+
+    def has_edited_copy(s: Item) -> bool:
+        if not s.filename or not s.date:
+            return False
+        stem, t = s.filename.rsplit(".", 1)[0] + EDITED_SUFFIX, _instant(s.date)
+        if not isinstance(t, int):
+            return (stem, t) in edited_copies
+        return any((stem, t + dt) in edited_copies for dt in (-1, 0, 1))
 
     r = Result()
     for s in source:
@@ -102,7 +127,7 @@ def match(source: list[Item], dest: list[Item]) -> Result:
             continue
         best = next((d for d in hits if d.edited), hits[0]) if s.edited else hits[0]
         r.pairs[s.uuid] = (best.uuid, "filename, size and date" if fallback else "fingerprint")
-        if s.edited and not best.edited:
+        if s.edited and not best.edited and not has_edited_copy(s):
             r.edit_lost.append(s)
         else:
             r.matched.append(s)

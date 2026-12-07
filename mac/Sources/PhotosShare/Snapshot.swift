@@ -70,6 +70,12 @@ enum Snapshot {
             stopped: "“HDD” is full (0.2 GB free), so Photos refused the last 5 photos. Free up space, then select the ones not imported and try again."),
             requested: Set(newOnes))
         render(ImportView(model: stopped).frame(width: 960, height: 640), to: dir, name: "import-stopped")
+        let copies = ImportModel()
+        copies.showForSnapshot(importSample, source: URL(fileURLWithPath: "/Volumes/HDD/iPhone 13 Backup.photoslibrary"),
+                               dest: URL(fileURLWithPath: "/Volumes/HDD/Trips.photoslibrary"))
+        copies.addEditedCopies = true
+        copies.editedOnly = true
+        render(ImportView(model: copies).frame(width: 960, height: 640), to: dir, name: "import-edited-copies")
         render(PhotoPreview(model: keeping, uuid: system.items[0].uuid).frame(width: 1000, height: 700),
                to: dir, name: "import-preview")
         // A video in the preview (this crashed once inside SwiftUI's VideoPlayer).
@@ -135,8 +141,9 @@ enum Snapshot {
     static let importSample: ImportPlan = {
         let items = (1...40).map { n in
             ImportItem(uuid: "I\(n)", name: "IMG_\(2000 + n).HEIC", date: "202\(n % 3 + 1)-0\(n % 9 + 1)-10T10:00:00+01:00",
-                       thumb: nil, movie: n % 9 == 0, live: n % 4 == 0, favorite: n % 6 == 0, edited: n % 7 == 0,
-                       hidden: false, albums: n % 5 == 0 ? ["Holiday"] : [], in_dest: n % 3 == 0)
+                       thumb: nil, movie: n % 9 == 0, live: n % 4 == 0, favorite: n % 6 == 0, edited: n % 7 == 0 || n % 12 == 0,
+                       hidden: false, albums: n % 5 == 0 ? ["Holiday"] : [], in_dest: n % 3 == 0,
+                       edit_missing: n % 12 == 0 || n == 21)
         }
         return ImportPlan(source: "/Volumes/HDD/iPhone 13 Backup.photoslibrary", dest: "/Volumes/HDD/Trips.photoslibrary",
                           source_name: "iPhone 13 Backup", dest_name: "Trips", albums: ["Holiday", "Family"], items: items)

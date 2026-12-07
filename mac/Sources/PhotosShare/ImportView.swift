@@ -113,6 +113,15 @@ struct ImportView: View {
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 24).padding(.top, 12)
+        if !model.editMissingItems.isEmpty {
+            let n = model.editMissingItems.count
+            Toggle("Add edited copies of the \(n) \(n == 1 ? "photo" : "photos") “\(dest)” has only unedited",
+                   isOn: $model.addEditedCopies)
+                .toggleStyle(.checkbox)
+                .help(editedCopiesHelp(n))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 24).padding(.top, 6)
+        }
     }
 
     private var filters: some View {
@@ -135,6 +144,10 @@ struct ImportView: View {
             }
             .pickerStyle(.segmented).labelsHidden().frame(width: 190)
             Toggle("♥ Favourites", isOn: $model.favoritesOnly).toggleStyle(.button)
+            Toggle(isOn: $model.editedOnly) { Label("Edited", systemImage: "pencil") }
+                .toggleStyle(.button)
+                .labelStyle(.iconOnly)
+                .help("Show only photos edited in “\(model.plan?.source_name ?? "")”")
             Spacer()
             ZoomControl(size: $tileSize)
         }
@@ -156,6 +169,7 @@ struct ImportView: View {
                                        importing: model.importing.contains(item.uuid),
                                        queued: model.queued.contains(item.uuid),
                                        destName: model.plan?.dest_name ?? "",
+                                       addingEditedCopy: model.addEditedCopies,
                                        maxPixels: ZoomControl.pixels(for: tileSize))
                                 .background(GeometryReader { g in
                                     Color.clear.preference(key: TileFrames.self,
@@ -404,12 +418,25 @@ struct ImportView: View {
         let dest = model.plan?.dest_name ?? "", src = model.plan?.source_name ?? ""
         if model.keepsEdits {
             return "They’re added straight to “\(dest)” with their edits (still editable), Live Photos, favourites, dates, places and albums. If any have titles, captions or keywords, Photos opens at the end to add those. Nothing is removed from “\(src)”."
+                + (model.selectedEditedCopies > 0
+                   ? "\n\n\(model.selectedEditedCopies) are already in “\(dest)” without their edit: each is added again as a second copy with the edit. The unedited one stays."
+                   : "")
         }
         var text = "Photos will quit and reopen with “\(dest)”, then add the photos in batches. Nothing is removed from “\(src)”."
         if model.selectedEdited > 0 {
             text += "\n\n\(model.selectedEdited) edited: \(model.editedMode.title.lowercased()). \(model.editedMode.detail)"
         }
+        if model.selectedEditedCopies > 0 {
+            text += "\n\n\(model.selectedEditedCopies) already in “\(dest)” without their edit: each edit is added as a separate photo, named like IMG_1234_edited, with the edit baked in. The unedited one stays."
+        }
         return text
+    }
+
+    private func editedCopiesHelp(_ n: Int) -> String {
+        let dest = model.plan?.dest_name ?? "", src = model.plan?.source_name ?? ""
+        return "\(n) photos are in “\(dest)” only without the edit made in “\(src)”. Tick to add each edited version as a second copy; the unedited one stays. "
+            + (model.keepsEdits ? "The edit stays editable."
+               : "“\(dest)” isn’t the System Photo Library, so the edit is baked in, named like IMG_1234_edited. Clean Up then counts it as that photo’s edit.")
     }
 
     private func name(_ url: URL?) -> String { url?.deletingPathExtension().lastPathComponent ?? "" }
@@ -448,13 +475,17 @@ struct ImportTile: View {
     var importing = false
     var queued = false
     let destName: String
+    var addingEditedCopy = false
     var maxPixels = 320
+
+    /// In the destination only unedited, and its edit is being added: shown as new.
+    private var wanted: Bool { addingEditedCopy && item.editMissing }
 
     var body: some View {
         Thumbnail(path: item.thumb, maxPixels: maxPixels)
             .aspectRatio(1, contentMode: .fit)
             .clipShape(RoundedRectangle(cornerRadius: 8))
-            .opacity(item.in_dest ? 0.45 : 1)
+            .opacity(item.in_dest && !wanted ? 0.45 : 1)
             .overlay {
                 if queued {
                     // Waiting for the running import: click to take it out of the queue.
@@ -500,7 +531,7 @@ struct ImportTile: View {
             }
             .overlay(alignment: .bottomTrailing) {
                 if item.in_dest {
-                    Text("In \(destName)").font(.system(size: 9, weight: .semibold))
+                    Text(item.editMissing ? "In \(destName), unedited" : "In \(destName)").font(.system(size: 9, weight: .semibold))
                         .padding(.horizontal, 5).padding(.vertical, 2)
                         .background(.ultraThinMaterial, in: Capsule()).padding(5)
                 }

@@ -6,6 +6,7 @@ what's already in the destination, batching, and carrying the details across.
 
   photos-import SRC DST --plan [--hidden] --json      what could be imported
   photos-import SRC DST --uuids-file F [--edited skip|flatten|both] [--json] [--yes]
+      [--edits-again]   also edited photos DST has only unedited: their edit is added as a copy
 
 Keeping edits: when DST is the System Photo Library, the Mac app creates each photo itself
 (PhotoKit) from all its parts at once: original, Live video, RAW, Photos' edit recipe and
@@ -18,6 +19,10 @@ the parts and finishes up afterwards:
 Otherwise (DST not the System Photo Library) photos go through Photos' scripting import,
 which ignores edit recipes, so edited photos are skipped by default and listed, or with
 `--edited flatten` imported as they look now.
+
+`--edits-again`: a photo DST has only without the edit made in SRC is imported again as a
+second copy: with the edit still editable through PhotoKit, otherwise flattened as
+"<name>_edited.<ext>", which Clean Up and later imports recognise as that photo's edit.
 """
 
 from __future__ import annotations
@@ -72,6 +77,7 @@ class Candidate:
     albums: list[str]
     in_dest: bool = False
     original: str | None = None   # for the large preview
+    edit_missing: bool = False    # in DST, but only without the edit made here
 
 
 @dataclass
@@ -97,8 +103,9 @@ def _photos(path: Path):
 def plan(src: Path, dst: Path, include_hidden: bool = False) -> Plan:
     """Everything in SRC that could be imported, marking what DST already has."""
     src_photos = [p for p in _photos(src) if include_hidden or not p.hidden]
-    in_dest = dedupe.match([dedupe.Item.from_photo(p) for p in src_photos],
-                           [dedupe.Item.from_photo(p) for p in _photos(dst)]).pairs
+    r = dedupe.match([dedupe.Item.from_photo(p) for p in src_photos],
+                     [dedupe.Item.from_photo(p) for p in _photos(dst)])
+    in_dest, lost = r.pairs, {i.uuid for i in r.edit_lost}
     thumbs = dedupe.thumbnail_map(src)
     out = Plan(src, dst)
     for p in sorted(src_photos, key=lambda p: p.date, reverse=True):
@@ -108,7 +115,8 @@ def plan(src: Path, dst: Path, include_hidden: bool = False) -> Plan:
             thumb=thumbs.get(p.uuid), movie=bool(p.ismovie), live=bool(p.live_photo),
             favorite=bool(p.favorite), edited=has_real_edit(p), hidden=bool(p.hidden),
             albums=[a for a in p.albums if a], in_dest=p.uuid in in_dest,
-            original=str(p.path) if p.path else None))
+            original=str(p.path) if p.path else None,
+            edit_missing=p.uuid in lost and has_real_edit(p)))
     return out
 
 
@@ -265,20 +273,22 @@ def stop_reason(dst: Path, refused: int, free: int | None = None) -> str:
 
 
 def run_import(src: Path, dst: Path, uuids: list[str], edited_mode: str = "skip",
-               emit=lambda *a, **k: None) -> dict:
+               emit=lambda *a, **k: None, edits_again: bool = False) -> dict:
     import photoscript
 
     wanted = set(uuids)
     photos = [p for p in _photos(src) if p.uuid in wanted]
     lost = sorted(wanted - {p.uuid for p in photos})
-    there = already_in(dst, photos)
+    there, again = dest_matches(dst, photos) if edits_again else (already_in(dst, photos), set())
     photos, present = [p for p in photos if p.uuid not in there], [p for p in photos if p.uuid in there]
-    skipped = [p for p in photos if has_real_edit(p) and edited_mode == "skip"]
+    # A photo DST has only unedited arrives as its edit alone, flattened ("<name>_edited").
+    mode = {p.uuid: "flatten" if p.uuid in again else edited_mode for p in photos}
+    skipped = [p for p in photos if has_real_edit(p) and mode[p.uuid] == "skip"]
     todo = [p for p in photos if p not in skipped]
     total = len(todo)
-    files = [getattr(p, "path", None) for p in todo]
-    if edited_mode != "skip":
-        files += [getattr(p, "path_edited", None) for p in todo if p.hasadjustments]
+    files = [getattr(p, "path", None) for p in todo if p.uuid not in again]
+    files += [getattr(p, "path_edited", None) for p in todo
+              if p.hasadjustments and mode[p.uuid] != "skip"]
     check_space(dst, files)
     emit("start", total=total, skipped_edited=len(skipped))
 
@@ -305,7 +315,7 @@ def run_import(src: Path, dst: Path, uuids: list[str], edited_mode: str = "skip"
                 paths: list[str] = []
                 for p in group:
                     try:
-                        files = export_photo(p, folder, edited_mode)
+                        files = export_photo(p, folder, mode[p.uuid])
                     except Exception as e:  # noqa: BLE001
                         failed.append({"uuid": p.uuid, "name": p.original_filename,
                                        "reason": f"couldn’t export: {e}"})
@@ -463,10 +473,19 @@ def parts(p) -> tuple[list[dict], str | None]:
 def already_in(dst: Path, photos: list) -> set[str]:
     """Which of these source photos DST already has (read fresh, just before importing),
     so a photo is never imported twice even if the list shown was out of date."""
+    there, again = dest_matches(dst, photos)
+    return there | again
+
+
+def dest_matches(dst: Path, photos: list) -> tuple[set[str], set[str]]:
+    """(the photos DST has, the edited ones DST has only without their edit), read fresh."""
     if not photos:
-        return set()
-    return set(dedupe.match([dedupe.Item.from_photo(p) for p in photos],
-                            [dedupe.Item.from_photo(d) for d in _photos(dst)]).pairs)
+        return set(), set()
+    r = dedupe.match([dedupe.Item.from_photo(p) for p in photos],
+                     [dedupe.Item.from_photo(d) for d in _photos(dst)])
+    lost = {i.uuid for i in r.edit_lost}
+    again = {p.uuid for p in photos if p.uuid in lost and has_real_edit(p)}
+    return set(r.pairs) - again, again
 
 
 def _already(p, dst: Path) -> dict:
@@ -474,12 +493,16 @@ def _already(p, dst: Path) -> dict:
             "reason": f"already in “{dst.stem}”, so it wasn’t imported again"}
 
 
-def manifest(src: Path, uuids: list[str], dst: Path | None = None) -> dict:
-    """What the Mac app needs to create each photo (PhotoKit), plus what it can't import."""
+def manifest(src: Path, uuids: list[str], dst: Path | None = None, edits_again: bool = False) -> dict:
+    """What the Mac app needs to create each photo (PhotoKit), plus what it can't import.
+    `edits_again`: also the edited photos DST has only without their edit (a second copy)."""
     wanted = set(uuids)
     items, problems = [], []
     chosen = [p for p in _photos(src) if p.uuid in wanted]
-    there = already_in(dst, chosen) if dst is not None else set()
+    if dst is None:
+        there = set()
+    else:
+        there = dest_matches(dst, chosen)[0] if edits_again else already_in(dst, chosen)
     for p in chosen:
         if p.uuid in there:
             problems.append(_already(p, dst))
@@ -607,6 +630,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--yes", action="store_true", help="don't ask before switching Photos' library")
     ap.add_argument("--parts", action="store_true",
                     help="print the files making up each photo in --uuids-file (for the Mac app)")
+    ap.add_argument("--edits-again", action="store_true",
+                    help="also edited photos DEST has only without their edit, as a second copy")
     ap.add_argument("--finish", type=Path, metavar="FILE",
                     help="after the Mac app created photos: check them, add titles etc.")
     args = ap.parse_args(argv)
@@ -663,7 +688,7 @@ def main(argv: list[str] | None = None) -> None:
     uuids = [u.strip() for u in args.uuids_file.read_text().splitlines() if u.strip()]
     if args.parts:
         try:
-            print(json.dumps(manifest(src, uuids, dst)), flush=True)
+            print(json.dumps(manifest(src, uuids, dst, args.edits_again)), flush=True)
         except NotEnoughSpace as e:
             fail(str(e))
         except Exception as e:  # noqa: BLE001
@@ -674,7 +699,7 @@ def main(argv: list[str] | None = None) -> None:
                  "photos. Continue? [y/N] ").strip().lower() not in ("y", "yes"):
             sys.exit("Cancelled.")
     try:
-        summary = run_import(src, dst, uuids, args.edited, emit)
+        summary = run_import(src, dst, uuids, args.edited, emit, args.edits_again)
     except KeyboardInterrupt:
         emit("cancelled")
         sys.exit(130)

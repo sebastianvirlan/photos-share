@@ -49,6 +49,18 @@ def test_edit_that_did_not_come_across_is_kept_out():
     assert [i.uuid for i in r.matched] == ["B"]
 
 
+def test_a_flattened_edited_copy_counts_as_the_edit():
+    """Import's "add edited copies" brings the edit as "<name>_edited.<ext>", same moment."""
+    src = [item("A", fp="X", name="img_1.heic", edited=True), item("B", fp="Y", name="img_2.heic", edited=True)]
+    dst = [item("A2", fp="X", name="img_1.heic"),
+           item("A3", fp="Z1", name="img_1_edited.jpeg", date="2024-01-01T12:00:01+02:00"),  # 1 s apart
+           item("B2", fp="Y", name="img_2.heic"),
+           item("B3", fp="Z2", name="img_2_edited.jpeg", date="2024-01-02T10:00:00+00:00")]  # other day
+    r = match(src, dst)
+    assert [i.uuid for i in r.matched] == ["A"] and r.pairs["A"] == ("A2", "fingerprint")
+    assert [i.uuid for i in r.edit_lost] == ["B"]
+
+
 def test_unedited_source_matches_edited_destination():
     r = match([item("A", fp="X")], [item("A2", fp="X", edited=True)])
     assert [i.uuid for i in r.matched] == ["A"]

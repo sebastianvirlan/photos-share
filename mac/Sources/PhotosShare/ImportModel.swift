@@ -14,7 +14,10 @@ struct ImportItem: Codable, Identifiable, Hashable {
     let albums: [String]
     var in_dest: Bool
     var original: String? = nil
+    /// In the destination, but only without the edit made in the source.
+    var edit_missing: Bool? = nil
     var id: String { uuid }
+    var editMissing: Bool { in_dest && edit_missing == true }
     var year: String { String(date.prefix(4)) }
 }
 
@@ -82,6 +85,15 @@ final class ImportModel {
     private(set) var plan: ImportPlan?
     var selection: Set<String> = []
     var editedMode: EditedMode = .skip
+    /// Also import the edited photos the destination has only unedited, as a second copy with
+    /// the edit (editable in the System Photo Library, otherwise flattened as "…_edited").
+    var addEditedCopies = false {
+        didSet {
+            guard addEditedCopies != oldValue else { return }
+            let ids = Set(editMissingItems.map(\.uuid)).subtracting(locked)
+            if addEditedCopies { selection.formUnion(ids) } else { selection.subtract(ids) }
+        }
+    }
 
     // Filters
     var onlyNew = true
@@ -89,6 +101,7 @@ final class ImportModel {
     var year: String?
     var media: MediaFilter = .all
     var favoritesOnly = false
+    var editedOnly = false
 
     private(set) var phase = ""
     private(set) var done = 0
@@ -127,10 +140,19 @@ final class ImportModel {
     /// Edits can be kept only when the destination is the System Photo Library (PhotoKit).
     var keepsEdits: Bool { plan?.dest_is_system == true }
 
-    /// How many of the selection will be imported.
+    /// How many of the selection will be imported: new photos (edited ones unless skipped),
+    /// and the edited copies when those are asked for.
     var importCount: Int {
-        keepsEdits || editedMode != .skip ? selection.count : selection.count - selectedEdited
+        let new = selectedItems.filter { !$0.in_dest }.count
+        return (keepsEdits || editedMode != .skip ? new : new - selectedEdited) + selectedEditedCopies
     }
+
+    /// Photos the destination has only without their edit.
+    var editMissingItems: [ImportItem] { (plan?.items ?? []).filter(\.editMissing) }
+    /// Of the selection, the edited copies that will be added.
+    var selectedEditedCopies: Int { addEditedCopies ? selectedItems.filter(\.editMissing).count : 0 }
+    /// Counts as new: not in the destination, or there only unedited while edited copies are asked for.
+    private func isNew(_ i: ImportItem) -> Bool { !i.in_dest || (addEditedCopies && i.editMissing) }
 
     var canLoad: Bool {
         guard let source, let dest, source != dest else { return false }
@@ -140,7 +162,8 @@ final class ImportModel {
 
     var visible: [ImportItem] {
         (plan?.items ?? []).filter { i in
-            (!onlyNew || !i.in_dest)
+            (!onlyNew || isNew(i))
+                && (!editedOnly || i.edited)
                 && (album == nil || i.albums.contains(album!))
                 && (year == nil || i.year == year)
                 && (media == .all || (media == .videos) == i.movie)
@@ -150,7 +173,8 @@ final class ImportModel {
 
     var years: [String] { Array(Set((plan?.items ?? []).map(\.year))).sorted(by: >) }
     var selectedItems: [ImportItem] { (plan?.items ?? []).filter { selection.contains($0.uuid) } }
-    var selectedEdited: Int { selectedItems.filter(\.edited).count }
+    /// New edited photos selected (the edited copies are counted apart).
+    var selectedEdited: Int { selectedItems.filter { $0.edited && !$0.in_dest }.count }
     var alreadyInDest: Int { (plan?.items ?? []).filter(\.in_dest).count }
 
     func load() async {
@@ -173,7 +197,7 @@ final class ImportModel {
             }
             let p = try JSONDecoder().decode(ImportPlan.self, from: out)
             plan = p
-            selection = Set(p.items.filter { !$0.in_dest }.map(\.uuid))  // everything new
+            selection = Set(p.items.filter(isNew).map(\.uuid))  // everything new
             album = nil; year = nil
             state = .ready
         } catch {
@@ -246,7 +270,7 @@ final class ImportModel {
     /// Imports what's queued (also automatically, when an import finishes well).
     func startQueue() {
         guard !isImporting else { return }
-        let inDest = Set((plan?.items ?? []).filter(\.in_dest).map(\.uuid))
+        let inDest = Set((plan?.items ?? []).filter { !isNew($0) }.map(\.uuid))
         let next = queued.subtracting(inDest)
         queued = []
         guard !next.isEmpty else { return }
@@ -267,14 +291,16 @@ final class ImportModel {
         phase = "Starting"
         done = 0
         total = uuids.count
+        let again = addEditedCopies && (plan?.items ?? []).contains { uuids.contains($0.uuid) && $0.editMissing }
         ImportLog.write("=== Import \(uuids.count) from “\(source!.path)” into “\(dest!.path)” — "
                         + (keepsEdits ? "creating them with PhotoKit (destination is the System Photo Library)"
-                           : "through Photos’ import (destination isn’t the System Photo Library; edited: \(editedMode.rawValue))"))
+                           : "through Photos’ import (destination isn’t the System Photo Library; edited: \(editedMode.rawValue))")
+                        + (again ? "; adding edited copies" : ""))
         ImportLog.write("  selected: " + uuids.sorted().joined(separator: ", "))
         if keepsEdits {
-            Task { await importKeepingEdits(uuids) }
+            Task { await importKeepingEdits(uuids, editsAgain: again) }
         } else {
-            importThroughPhotos(uuids)
+            importThroughPhotos(uuids, editsAgain: again)
         }
     }
 
@@ -299,7 +325,7 @@ final class ImportModel {
         finishing = nil   // its journal stays, to finish later
         interrupted = PhotoKitImport.Journal.all()
         // Without a result we can't tell what arrived: offer only what's still not in the destination.
-        let inDest = Set((plan?.items ?? []).filter(\.in_dest).map(\.uuid))
+        let inDest = Set((plan?.items ?? []).filter { !isNew($0) }.map(\.uuid))
         notImported = lastRequested.subtracting(inDest)
     }
 
@@ -313,13 +339,17 @@ final class ImportModel {
         let imported = Set(result.imported_uuids ?? []).union(result.already_in_dest ?? [])
         notImported = lastRequested.subtracting(imported)
         guard var p = plan, !imported.isEmpty else { return }
-        for i in p.items.indices where imported.contains(p.items[i].uuid) { p.items[i].in_dest = true }
+        let arrived = Set(result.imported_uuids ?? [])   // already there: may still lack the edit
+        for i in p.items.indices where imported.contains(p.items[i].uuid) {
+            p.items[i].in_dest = true
+            if arrived.contains(p.items[i].uuid) { p.items[i].edit_missing = false }
+        }
         plan = p
         selection.subtract(imported)
     }
 
     /// Photos' scripting import: edit recipes are ignored, so edited photos are skipped or flattened.
-    private func importThroughPhotos(_ uuids: Set<String>) {
+    private func importThroughPhotos(_ uuids: Set<String>, editsAgain: Bool) {
         guard let source, let dest else { return }
         let list: URL
         do { list = try writeSelection(uuids) } catch {
@@ -329,7 +359,8 @@ final class ImportModel {
         do {
             process = try Tools.stream(
                 "photos-import",
-                [source.path, dest.path, "--uuids-file", list.path, "--edited", editedMode.rawValue, "--json"],
+                [source.path, dest.path, "--uuids-file", list.path, "--edited", editedMode.rawValue, "--json"]
+                    + (editsAgain ? ["--edits-again"] : []),
                 onLine: { [weak self, gen = generation] line in ImportLog.tool(line); self?.handle(line, gen) },
                 onExit: { [weak self, gen = generation] code, stderr in
                     try? FileManager.default.removeItem(at: list)
@@ -343,14 +374,15 @@ final class ImportModel {
 
     /// Creates the photos ourselves (PhotoKit) with all their parts, so edits stay editable,
     /// then lets photos-import check them and add titles, captions and keywords.
-    private func importKeepingEdits(_ uuids: Set<String>) async {
+    private func importKeepingEdits(_ uuids: Set<String>, editsAgain: Bool) async {
         guard let source, let dest else { return }
         let gen = generation
         do {
             phase = "Preparing"
             let list = try writeSelection(uuids)
             defer { try? FileManager.default.removeItem(at: list) }
-            let (code, out, err) = try await Tools.run("photos-import", [source.path, dest.path, "--parts", "--uuids-file", list.path, "--json"])
+            let (code, out, err) = try await Tools.run("photos-import", [source.path, dest.path, "--parts", "--uuids-file", list.path, "--json"]
+                                                       + (editsAgain ? ["--edits-again"] : []))
             if let obj = try? JSONSerialization.jsonObject(with: out) as? [String: Any],
                obj["event"] as? String == "error" {
                 throw PhotoKitImport.Failure(obj["message"] as? String ?? "photos-import failed")

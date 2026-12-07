@@ -620,6 +620,66 @@ def test_manifest_leaves_out_what_the_destination_has(monkeypatch, lib):
                                 "reason": "already in “D”, so it wasn’t imported again"}]
 
 
+def test_plan_marks_photos_the_destination_has_only_unedited(monkeypatch):
+    src = [photo("A", edited_ops=["Crop"]), photo("B", edited_ops=["DepthEffect"]), photo("C", edited_ops=["Crop"])]
+    dst = [photo("DA", fingerprint="fp-A"), photo("DB", fingerprint="fp-B"),
+           photo("DC", fingerprint="fp-C", edited_ops=["Crop"])]
+    monkeypatch.setattr(importer, "_photos", lambda p: src if p.name == "s.photoslibrary" else dst)
+    monkeypatch.setattr(importer.dedupe, "thumbnail_map", lambda p: {})
+    items = {c.uuid: c for c in importer.plan(Path("s.photoslibrary"), Path("d.photoslibrary")).items}
+    assert all(c.in_dest for c in items.values())
+    assert [u for u, c in items.items() if c.edit_missing] == ["A"]   # B: only automatic; C: has it
+
+
+@pytest.mark.real_guard
+def test_edits_again_creates_a_second_copy_with_the_edit(monkeypatch, lib):
+    a, c = files_photo(lib, "A1", edited=True), files_photo(lib, "A3", edited=True)
+    b = files_photo(lib, "A2", edited=True)
+    b.adjustments = adj("DepthEffect")                       # only an automatic adjustment
+    d = [types.SimpleNamespace(**{**x.__dict__, "uuid": "D" + x.uuid}) for x in (a, b, c)]
+    d[0].hasadjustments = d[1].hasadjustments = False         # D has A1 and A2 unedited, A3 edited
+    monkeypatch.setattr(importer, "_photos", lambda p: [a, b, c] if p == lib else d)
+    monkeypatch.setattr(importer, "check_space", lambda dst, paths: None)
+    dest = lib.with_name("D.photoslibrary")
+    assert importer.manifest(lib, ["A1", "A2", "A3"], dest)["items"] == []
+    out = importer.manifest(lib, ["A1", "A2", "A3"], dest, edits_again=True)
+    assert [i["source_uuid"] for i in out["items"]] == ["A1"]
+    assert [p["uuid"] for p in out["problems"]] == ["A2", "A3"]
+
+
+@pytest.mark.real_guard
+def test_edits_again_through_photos_adds_the_flattened_edit_only(monkeypatch):
+    src = [photo("A", edited_ops=["Crop"]), photo("B", edited_ops=["Crop"]), photo("N")]
+    dest = [photo("DA", fingerprint="fp-A")]                  # A there unedited; B and N new
+    monkeypatch.setattr(importer, "_photos", lambda p: src if p.name == "s.photoslibrary" else dest)
+    monkeypatch.setattr(importer, "_wait_for_library", lambda p: None)
+    monkeypatch.setattr(importer, "check_space", lambda dst, paths: None)
+    modes = {}
+
+    def fake_export(p, folder, mode):
+        modes[p.uuid] = mode
+        f = folder / p.original_filename
+        f.write_bytes(b"x")
+        return [f]
+    monkeypatch.setattr(importer, "export_photo", fake_export)
+
+    class Lib(FakeLibrary):
+        def open(self, path):
+            pass
+
+        def import_photos(self, paths, skip_duplicate_check=False):
+            return [Imported(Path(x).name) for x in paths]
+
+    monkeypatch.setitem(sys.modules, "photoscript", types.SimpleNamespace(PhotosLibrary=Lib))
+    s, d = Path("/s.photoslibrary"), Path("/d.photoslibrary")
+    out = importer.run_import(s, d, ["A", "B", "N"])
+    assert out["already_in_dest"] == ["A"] and [x["uuid"] for x in out["skipped_edited"]] == ["B"]
+    modes.clear()
+    out = importer.run_import(s, d, ["A", "B", "N"], edits_again=True)
+    assert modes == {"A": "flatten", "N": "skip"}             # B (new, edited) still skipped as asked
+    assert sorted(out["imported_uuids"]) == ["A", "N"] and out["already_in_dest"] == []
+
+
 def test_finish_lists_what_was_already_there(monkeypatch, lib):
     monkeypatch.setattr(importer, "_photos", lambda p: [])
     out = importer.finish(lib, lib.with_name("D.photoslibrary"),
