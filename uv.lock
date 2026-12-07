@@ -776,7 +776,7 @@ wheels = [
 
 [[package]]
 name = "osxphotos"
-version = "0.78.1"
+version = "0.78.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "beautifulsoup4" },
@@ -824,9 +824,9 @@ dependencies = [
     { name = "wurlitzer" },
     { name = "xdg-base-dirs" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/37/24/f1df22cee33127de0e5b51cafb8a9cdaba0deeeb8d99c905341740201d0a/osxphotos-0.78.1.tar.gz", hash = "sha256:726164b29cafc971aa72b7076d82c6155032cdfc44f4451130d22b334e90733f", size = 2608715, upload-time = "2026-11-08T14:05:13.466Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/23/a4/385848c9c6af4a9ddaa262f7d925cadeac334dbcc572168e3bbd1f15a88e/osxphotos-0.78.2.tar.gz", hash = "sha256:a77ad9ba2f56f434aebff02c7802a82e82053de42512f63e5859cffb4b1098d8", size = 2629689, upload-time = "2026-11-29T18:35:22.906Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/be/d3/e02375648581459e42fce66156bf956c987735e9d0559fed14db5a2e067d/osxphotos-0.78.1-py3-none-any.whl", hash = "sha256:f6630e3550f4251771b413dbab59ac2ca1eae60f8309eeba0047794fd470ae9c", size = 2113053, upload-time = "2026-11-08T14:05:11.244Z" },
+    { url = "https://files.pythonhosted.org/packages/f7/5f/d543907d978f32dd586846f8030b606e3f1bd40ffb282b10108def2b093b/osxphotos-0.78.2-py3-none-any.whl", hash = "sha256:362e6683b28cad22a6b3c5079564c879e8bf088fa16914c73fc0a135729398ac", size = 2123331, upload-time = "2026-11-29T18:35:20.927Z" },
 ]
 
 [[package]]
