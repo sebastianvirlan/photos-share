@@ -40,6 +40,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import dedupe
+from .dedupe import AUTOMATIC, has_real_edit  # noqa: F401  (also used from here)
 
 BATCH = 50
 # Photos also writes previews of what it imports, and needs room to work: ask for the files'
@@ -49,18 +50,6 @@ SPACE_MARGIN = 1 << 30
 # Photos refusing this many photos in a row stops an import (rather than failing the rest).
 STOP_AFTER = 5
 EDITED_MODES = ("skip", "flatten", "both")
-# Adjustments the camera/Photos stores by itself; a photo with only these isn't "edited".
-AUTOMATIC = ("depth", "portrait", "semantic", "orientation", "rawnoise", "smartstyle")
-
-
-def has_real_edit(p) -> bool:
-    if not p.hasadjustments:
-        return False
-    adj = p.adjustments
-    ops = [a.get("identifier", "") for a in (adj.adjustments if adj else []) if isinstance(a, dict)]
-    if not ops:
-        return True  # couldn't decode the edit: treat it as real, to be safe
-    return any(not any(k in op.lower() for k in AUTOMATIC) for op in ops)
 
 
 @dataclass
@@ -103,7 +92,7 @@ def _photos(path: Path):
 def plan(src: Path, dst: Path, include_hidden: bool = False) -> Plan:
     """Everything in SRC that could be imported, marking what DST already has."""
     src_photos = [p for p in _photos(src) if include_hidden or not p.hidden]
-    r = dedupe.match([dedupe.Item.from_photo(p) for p in src_photos],
+    r = dedupe.match([dedupe.Item.from_photo(p, source=True) for p in src_photos],
                      [dedupe.Item.from_photo(p) for p in _photos(dst)])
     in_dest, lost = r.pairs, {i.uuid for i in r.edit_lost}
     thumbs = dedupe.thumbnail_map(src)
@@ -481,7 +470,7 @@ def dest_matches(dst: Path, photos: list) -> tuple[set[str], set[str]]:
     """(the photos DST has, the edited ones DST has only without their edit), read fresh."""
     if not photos:
         return set(), set()
-    r = dedupe.match([dedupe.Item.from_photo(p) for p in photos],
+    r = dedupe.match([dedupe.Item.from_photo(p, source=True) for p in photos],
                      [dedupe.Item.from_photo(d) for d in _photos(dst)])
     lost = {i.uuid for i in r.edit_lost}
     again = {p.uuid for p in photos if p.uuid in lost and has_real_edit(p)}

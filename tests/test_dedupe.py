@@ -49,6 +49,22 @@ def test_edit_that_did_not_come_across_is_kept_out():
     assert [i.uuid for i in r.matched] == ["B"]
 
 
+def test_only_automatic_adjustments_are_not_a_lost_edit():
+    """A portrait depth effect or a rotation the camera stored isn't an edit someone made."""
+    def photo(uuid, ops):
+        return types.SimpleNamespace(
+            uuid=uuid, fingerprint="F" + uuid[-1], original_filename="img.heic", original_filesize=10,
+            date=datetime(2024, 1, 1, 10), hasadjustments=bool(ops), hidden=False, path=None,
+            live_photo=False, path_live_photo=None, has_raw=False, path_raw=None,
+            adjustments=types.SimpleNamespace(adjustments=[{"identifier": o} for o in ops]))
+    src = [Item.from_photo(photo("S1", ["DepthEffect", "Orientation"]), source=True),
+           Item.from_photo(photo("S2", ["Crop"]), source=True)]
+    dst = [Item.from_photo(photo("D1", [])), Item.from_photo(photo("D2", []))]
+    r = match(src, dst)
+    assert [i.uuid for i in r.matched] == ["S1"] and [i.uuid for i in r.edit_lost] == ["S2"]
+    assert not Item.from_photo(photo("S1", ["DepthEffect"])).automatic   # not read unless asked
+
+
 def test_a_flattened_edited_copy_counts_as_the_edit():
     """Import's "add edited copies" brings the edit as "<name>_edited.<ext>", same moment."""
     src = [item("A", fp="X", name="img_1.heic", edited=True), item("B", fp="Y", name="img_2.heic", edited=True)]

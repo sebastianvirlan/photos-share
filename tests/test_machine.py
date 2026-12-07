@@ -94,7 +94,7 @@ def two_libs(tmp_path, monkeypatch):
                   item("C", "f3"), item("R", "f4", path=f(src, "r"))],
             dst: [item("E9", "f1", path=f(dst, "e9")), item("E8", "f2"),
                   item("E7", "f4", path=None)]}     # R's copy has no file in DEST
-    monkeypatch.setattr(dedupe, "load", lambda p, progress=None: data[p])
+    monkeypatch.setattr(dedupe, "load", lambda p, progress=None, source=False: data[p])
     monkeypatch.setattr(dedupe, "system_library", lambda: None)
     return src, dst
 

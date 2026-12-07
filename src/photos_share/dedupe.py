@@ -25,6 +25,20 @@ BATCH = 400          # photos added to the album per AppleScript call
 SAMPLE = 15          # missing photos listed in the report
 
 
+# Adjustments the camera/Photos stores by itself; a photo with only these isn't "edited".
+AUTOMATIC = ("depth", "portrait", "semantic", "orientation", "rawnoise", "smartstyle")
+
+
+def has_real_edit(p) -> bool:
+    if not p.hasadjustments:
+        return False
+    adj = p.adjustments
+    ops = [a.get("identifier", "") for a in (adj.adjustments if adj else []) if isinstance(a, dict)]
+    if not ops:
+        return True  # couldn't decode the edit: treat it as real, to be safe
+    return any(not any(k in op.lower() for k in AUTOMATIC) for op in ops)
+
+
 @dataclass(frozen=True)
 class Item:
     """The parts of a photo that identify it across libraries."""
@@ -38,16 +52,20 @@ class Item:
     path: str | None = None     # original file on disk (None if Photos says it's missing)
     live: str | None = None     # video half of a Live Photo
     raw: str | None = None      # RAW file of a RAW+JPEG pair
+    automatic: bool = False     # its adjustments are only ones the camera/Photos made by itself
 
     @classmethod
-    def from_photo(cls, p) -> "Item":
+    def from_photo(cls, p, source: bool = False) -> "Item":
+        """`source`: also tell apart edits from automatic adjustments (reads each edit's
+        details, so only for the library whose edits matter)."""
         return cls(uuid=p.uuid, fingerprint=p.fingerprint,
                    filename=(p.original_filename or "").lower() or None,
                    size=p.original_filesize or None,
                    date=p.date.replace(microsecond=0).isoformat() if p.date else "",
                    edited=bool(p.hasadjustments), hidden=bool(p.hidden),
                    path=p.path, live=p.path_live_photo if p.live_photo else None,
-                   raw=p.path_raw if p.has_raw else None)
+                   raw=p.path_raw if p.has_raw else None,
+                   automatic=source and bool(p.hasadjustments) and not has_real_edit(p))
 
     @property
     def fallback_key(self):
@@ -127,7 +145,9 @@ def match(source: list[Item], dest: list[Item]) -> Result:
             continue
         best = next((d for d in hits if d.edited), hits[0]) if s.edited else hits[0]
         r.pairs[s.uuid] = (best.uuid, "filename, size and date" if fallback else "fingerprint")
-        if s.edited and not best.edited and not has_edited_copy(s):
+        # Only an edit someone made counts: a portrait depth effect, a rotation or a style
+        # the camera stored by itself isn't lost when the copy doesn't have it.
+        if s.edited and not s.automatic and not best.edited and not has_edited_copy(s):
             r.edit_lost.append(s)
         else:
             r.matched.append(s)
@@ -210,12 +230,12 @@ def verify(r: Result, source: list[Item], dest: list[Item], progress=None) -> Re
 def compare(src: Path, dst: Path, progress=None) -> Result:
     """Read both libraries, match, then check the files of every match."""
     progress = progress or Progress()
-    s_items, d_items = load(src, progress), load(dst, progress)
+    s_items, d_items = load(src, progress, source=True), load(dst, progress)
     progress("matching", force=True)
     return verify(match(s_items, d_items), s_items, d_items, progress)
 
 
-def load(path: Path, progress=None) -> list[Item]:
+def load(path: Path, progress=None, source: bool = False) -> list[Item]:
     import osxphotos
     progress = progress or Progress()
     progress("opening", library=path.stem, force=True)
@@ -224,7 +244,7 @@ def load(path: Path, progress=None) -> list[Item]:
     out = []
     for i, p in enumerate(photos):
         progress("reading", i, len(photos), path.stem)
-        out.append(Item.from_photo(p))
+        out.append(Item.from_photo(p, source))
     progress("reading", len(photos), len(photos), path.stem, force=True)
     return out
 
