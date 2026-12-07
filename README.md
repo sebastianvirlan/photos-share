@@ -151,3 +151,7 @@ needed. Everything runs on macOS, since it uses `sips`, `caffeinate` and JavaScr
 - **Sharing:** start/stop, port conflicts, keep-awake, and the Tailscale/Funnel safety checks.
 - **Frontend:** `app.js` runs under JavaScriptCore with a tiny DOM stand-in
   (`tests/frontend/`), covering routing, views, filters and the viewer.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
