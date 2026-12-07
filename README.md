@@ -5,14 +5,25 @@ from your Mac. Read-only, no uploads, no copies. The library is the source of tr
 
 ## Mac app
 
-A native SwiftUI app (in `mac/`). It runs the Python tools from this checkout in the
-background.
+A native SwiftUI app (in `mac/`). It carries its own Python with the tools inside, so once
+built it runs on any Apple silicon Mac (macOS 14 or later) with nothing else installed.
 
 ```sh
 scripts/build-app.sh          # builds Photos Share.app in /Applications and shows it in Finder
 ```
 
-Requirements: `uv` (`brew install uv`) and Swift (`xcode-select --install`). Xcode isn't needed.
+Building needs `uv` (`brew install uv`) and Swift (`xcode-select --install`). Xcode isn't
+needed. To update, `git pull` and run the script again.
+
+For other Macs, sign it with a Developer ID, have Apple notarize it, and zip it (needs an
+Apple Developer account; the profile is made once with `xcrun notarytool store-credentials`):
+
+```sh
+scripts/build-app.sh --sign "Developer ID Application: NAME (TEAMID)" --notarize PROFILE --zip
+```
+
+Without `--sign` the app gets an ad-hoc signature: fine on the Mac that built it, but a copy
+downloaded elsewhere is blocked by Gatekeeper.
 
 One window, with the tools in a sidebar (⌘1–⌘4). Each tool keeps running when you switch
 to another, so an import, a comparison and a duplicate scan can go at the same time; the
@@ -58,7 +69,8 @@ click its Dock icon to bring it back. Quitting while something runs asks first.
   is the System Photo Library) or **Mark in Photos**. Every action re-checks both libraries
   first.
 
-The app runs this checkout, so keep the repo folder where it is (or rebuild after moving it).
+To try Python changes without rebuilding, start the app's binary with `PS_REPO` set to the
+checkout: it then runs the tools from there through uv, as does a bare `swift build` binary.
 
 Layout check without clicking around: `$(swift build --package-path mac --show-bin-path)/PhotosShare --snapshot /tmp/shots` renders the Clean Up window to PNGs with sample data.
 

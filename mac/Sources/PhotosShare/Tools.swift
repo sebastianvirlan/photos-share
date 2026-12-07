@@ -1,25 +1,39 @@
 import Foundation
 import Security
 
-/// Runs the Python tools (`photos-share`, `photos-dedupe`) from the repo checkout via uv.
-/// The build script records both paths in Info.plist; env vars override them for `swift run`.
+/// Runs the Python tools (`photos-share`, `photos-dedupe`…).
+///
+/// The built app carries its own Python with the tools installed (Contents/Resources/python),
+/// so it needs nothing else. A bare `swift build` binary has none: it runs them from a repo
+/// checkout via uv instead, as does any build started with PS_REPO set (to try Python changes
+/// without rebuilding the app).
 enum Tools {
+    /// The app's own Python, unless PS_REPO asks for the checkout.
+    static var bundledPython: String? {
+        guard ProcessInfo.processInfo.environment["PS_REPO"] == nil,
+              let res = Bundle.main.resourceURL?.appendingPathComponent("python/bin/python3") else { return nil }
+        return FileManager.default.isExecutableFile(atPath: res.path) ? res.path : nil
+    }
+
     static var uv: String {
-        ProcessInfo.processInfo.environment["PS_UV"]
-            ?? Bundle.main.object(forInfoDictionaryKey: "PSUVPath") as? String
-            ?? "/opt/homebrew/bin/uv"
+        ProcessInfo.processInfo.environment["PS_UV"] ?? "/opt/homebrew/bin/uv"
     }
 
     static var repo: String {
-        ProcessInfo.processInfo.environment["PS_REPO"]
-            ?? Bundle.main.object(forInfoDictionaryKey: "PSRepoPath") as? String
-            ?? FileManager.default.currentDirectoryPath
+        ProcessInfo.processInfo.environment["PS_REPO"] ?? FileManager.default.currentDirectoryPath
     }
 
     static func process(_ tool: String, _ args: [String], env: [String: String] = [:]) -> Process {
         let p = Process()
-        p.executableURL = URL(fileURLWithPath: uv)
-        p.arguments = ["run", "--project", repo, "--quiet", tool] + args
+        if let python = bundledPython {
+            // -I: only the app's own packages (no PYTHONPATH, no user site-packages);
+            // -B: no .pyc files written into the app (they're compiled at build time).
+            p.executableURL = URL(fileURLWithPath: python)
+            p.arguments = ["-I", "-B", "-m", "photos_share.run", tool] + args
+        } else {
+            p.executableURL = URL(fileURLWithPath: uv)
+            p.arguments = ["run", "--project", repo, "--quiet", tool] + args
+        }
         var environment = ProcessInfo.processInfo.environment
         environment.merge(env) { $1 }
         p.environment = environment

@@ -10,3 +10,6 @@ ios/**/xcuserdata/
 ios/**/*.xcworkspace/xcuserdata/
 ios/build/
 ios/dist/
+
+# Release zips (scripts/build-app.sh --zip)
+/dist/
