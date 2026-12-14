@@ -26,7 +26,8 @@ enum Saver {
             main = File(url: try await fetch(api, "/download/\(lib)/\(asset.u)", into: dir, fallback: "\(asset.u).\(asset.isVideo ? "mov" : "jpg")"),
                         kind: asset.isVideo ? .video : .photo)
         } else if asset.isVideo {
-            main = File(url: try await fetch(api, "/video/\(lib)/\(asset.u)", into: dir, fallback: "\(asset.u).mov"), kind: .video)
+            // The original, never the smaller copy the Mac may stream away from home.
+            main = File(url: try await fetch(api, "/video/\(lib)/\(asset.u)?original=1", into: dir, fallback: "\(asset.u).mov"), kind: .video)
         } else {
             main = File(url: try await fetch(api, "/photo/\(lib)/\(asset.u)", into: dir, fallback: "\(asset.u).jpg"), kind: .photo)
         }

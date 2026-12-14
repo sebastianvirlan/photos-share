@@ -28,8 +28,11 @@ def main() -> None:
     parser.add_argument("--hidden", action="store_true",
                         help="include photos from Photos' Hidden album (shown under 'Hidden')")
     parser.add_argument("--video", choices=["original", "convert"], default="original",
-                        help="original: stream files as-is (iPhone/Mac). "
-                             "convert: 1080p H.264 via avconvert (plays everywhere, slower start)")
+                        help="original: send videos as they are. convert: viewers away from "
+                             "this Mac's network, or whose browser can't play HEVC, get a 1080p "
+                             "H.264 copy at about 5 Mbit/s, made when first played")
+    parser.add_argument("--video-cache-gb", type=float, default=20, metavar="GB",
+                        help="space for those copies; the least recently watched go first (default 20)")
     parser.add_argument("--downloads", action="store_true",
                         help="let viewers download original files (off by default)")
     parser.add_argument("--password", action="store_true",
@@ -82,7 +85,7 @@ def main() -> None:
     mode = "tailscale" if args.tailscale else "funnel" if args.funnel else "local"
     cfg = ShareConfig(path=args.path, only=args.only or [], screenshots=args.screenshots,
                       hidden=args.hidden,
-                      video=args.video, downloads=args.downloads, password=password,
+                      video=args.video, video_cache_gb=args.video_cache_gb, downloads=args.downloads, password=password,
                       mode=mode, host=args.host, port=args.port, keep_awake=args.keep_awake,
                       refresh=args.refresh)
     try:

@@ -65,7 +65,7 @@ def test_not_found(client, fake_id, path):
 
 
 def test_video_original_supports_range_requests(client, fake_id):
-    assert client.get(f"/video-status/{fake_id}/MV").json() == {"state": "ready"}
+    assert client.get(f"/video-status/{fake_id}/MV").json() == {"state": "ready", "copy": False}
     r = client.get(f"/video/{fake_id}/MV", headers={"Range": "bytes=0-99"})
     assert r.status_code == 206 and len(r.content) == 100
 
@@ -253,6 +253,7 @@ def test_album_folder_is_sent_when_it_has_one(make_client, fake_id):
     client.get(f"/api/libraries/{fake_id}")
     lib = col.get(fake_id)
     lib.albums[0] = {**lib.albums[0], "folder": "Travel / 2024", "order": [3, 1, 2]}
+    lib.rev += 1      # as a re-index does: the listing is made again
     albums = client.get(f"/api/libraries/{fake_id}").json()["albums"]
     assert albums[0]["folder"] == "Travel / 2024"
     assert albums[0]["order"] == [3, 1, 2]                   # its place in Photos' sidebar

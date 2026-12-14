@@ -9,5 +9,10 @@ let package = Package(
             name: "PhotosShare",
             path: "Sources/PhotosShare"
         ),
+        // Makes the small video copies the share streams away from home (see media.py).
+        .executableTarget(
+            name: "photos-share-video",
+            path: "Sources/VideoCopy"
+        ),
     ]
 )

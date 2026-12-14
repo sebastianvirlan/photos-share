@@ -86,7 +86,8 @@ uv run photos-share "/Volumes/MyDrive/Photolibraries" --tailscale
 | `--only NAME` | Share only this library; repeatable |
 | `--hidden` | Include Photos' Hidden album, shown only under **Hidden** (excluded by default) |
 | `--screenshots` | Include screenshots and screen recordings (hidden by default) |
-| `--video original\|convert` | Stream originals (default; fine for iPhone/Mac) or convert to 1080p H.264 |
+| `--video original\|convert` | Send videos as they are (default), or send viewers away from this Mac's network (and browsers that can't play HEVC) a 1080p H.264 copy at about 5 Mbit/s, made with the Mac's hardware encoder when first played. Needs `photos-share-video` (built into the app, or `swift build -c release --package-path mac`). The Mac app turns this on by default |
+| `--video-cache-gb GB` | Space for those copies (default 20); the least recently watched are removed first |
 | `--downloads` | Show download buttons: ↓ gives the photo as shown (with its edits), and edited photos also offer the Original (off by default) |
 | `--password` | Require a password (prompted at start, or `PHOTOS_SHARE_PASSWORD`) |
 | `--tailscale` | Listen only on this Mac's Tailscale address; viewers need the Tailscale app |

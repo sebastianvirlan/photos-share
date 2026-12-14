@@ -151,7 +151,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 
 /* ---- viewer extras ---- */
 a.v-btn { display: inline-flex; align-items: center; justify-content: center; }
-a.v-btn.v-orig { width: auto; padding: 0 12px; font-size: 13px; font-weight: 600; }
+.v-btn.v-orig { width: auto; padding: 0 12px; font-size: 13px; font-weight: 600; }
 .v-stage img { -webkit-touch-callout: none; }
 .v-stage video.live { z-index: 1; }
 

@@ -248,7 +248,7 @@ class Library:
             cur = new.get(uuid)
             if cur and (cur.edited, cur.original) == (old.edited, old.original):
                 continue
-            for sub, ext in (("thumb", "jpg"), ("full", "jpg"), ("video", "mp4")):
+            for sub, ext in (("thumb", "jpg"), ("full", "jpg"), ("video", "small.mp4")):
                 (self.cache_dir / sub / f"{uuid}.{ext}").unlink(missing_ok=True)
 
     # ---- file lookup (server-side only) ------------------------------------

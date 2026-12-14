@@ -19,6 +19,8 @@ struct ViewerView: View {
     @State private var message: String?
     @State private var sharing: [URL]?
     @State private var showingInfo = false
+    /// What the pages share: the current item, and which videos play as a smaller copy.
+    @State private var shared = PhotoPager.Shared()
 
     init(libraryID: String, assets: [Asset], current: Binding<String?>, downloads: Bool) {
         self.libraryID = libraryID
@@ -31,7 +33,7 @@ struct ViewerView: View {
 
     var body: some View {
         PhotoPager(libraryID: libraryID, assets: assets, current: $current, playingLive: playingLive,
-                   app: app)
+                   app: app, shared: shared)
         .ignoresSafeArea()
         .background(chrome ? Color(.systemBackground) : .black)
         .onTapGesture { withAnimation(.easeInOut(duration: 0.2)) { chrome.toggle() } }
@@ -89,6 +91,13 @@ struct ViewerView: View {
                     } onPressingChanged: { playingLive = $0 }
                     .accessibilityLabel("Hold to play the Live Photo")
             }
+            if let a = asset, a.isVideo, shared.copies.contains(a.id) {
+                // Away from home the Mac may send a smaller copy of a large video.
+                Button("Play Original") { shared.originalVideos.insert(a.id) }
+                    .font(.footnote.weight(.semibold))
+                    .buttonStyle(.bordered)
+                    .accessibilityHint("This is a smaller copy for your connection. Plays the original file instead.")
+            }
             Spacer()
             if asset?.isFavorite == true {
                 Image(systemName: "heart.fill").foregroundStyle(.pink)
@@ -142,11 +151,16 @@ private struct PhotoPager: UIViewControllerRepresentable {
     @Binding var current: String?
     let playingLive: Bool
     let app: AppModel
+    let shared: Shared
 
     /// What every page reads, so changing it doesn't rebuild the pages.
     @MainActor @Observable final class Shared {
         var current: String?
         var playingLive = false
+        /// Videos now playing as the Mac's smaller copy, and those the viewer asked to see
+        /// as the original instead.
+        var copies: Set<String> = []
+        var originalVideos: Set<String> = []
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -182,7 +196,7 @@ private struct PhotoPager: UIViewControllerRepresentable {
 
     final class Coordinator: NSObject, UIPageViewControllerDataSource, UIPageViewControllerDelegate {
         var parent: PhotoPager
-        let shared = Shared()
+        var shared: Shared { parent.shared }
 
         init(_ parent: PhotoPager) { self.parent = parent }
 
@@ -228,7 +242,8 @@ private struct Page: View {
         if let api = app.api {
             ZStack {
                 if asset.isVideo {
-                    VideoPage(api: api, libraryID: libraryID, asset: asset, isCurrent: isCurrent)
+                    VideoPage(api: api, libraryID: libraryID, asset: asset, isCurrent: isCurrent,
+                              shared: shared)
                 } else {
                     ZoomablePhoto(api: api, libraryID: libraryID, asset: asset)
                     if isCurrent && shared.playingLive {
@@ -358,9 +373,13 @@ private struct VideoPage: View {
     let libraryID: String
     let asset: Asset
     let isCurrent: Bool
+    let shared: PhotoPager.Shared
     @State private var player: AVPlayer?
+    @State private var playingOriginal = false
     @State private var preparing = false
     @State private var failed = false
+
+    private var wantsOriginal: Bool { shared.originalVideos.contains(asset.id) }
 
     var body: some View {
         ZStack {
@@ -378,26 +397,39 @@ private struct VideoPage: View {
                     .padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
             }
         }
-        .task(id: isCurrent) {
+        .task(id: "\(isCurrent) \(wantsOriginal)") {
             guard isCurrent else { player?.pause(); return }
+            if player != nil && wantsOriginal && !playingOriginal {   // "Play Original" tapped
+                player?.pause()
+                player = nil
+            }
             if player == nil { await prepare() }
         }
     }
 
     private func prepare() async {
-        // When the Mac converts videos, it does so on request: wait for it to finish.
+        let original = wantsOriginal
+        // When the Mac converts videos (away from home, large ones get a smaller copy), it
+        // makes the copy when first asked: wait for it.
         if app.info?.video == "convert" {
-            preparing = true
             defer { preparing = false }
             while !Task.isCancelled {
-                guard let state = try? await api.videoReady(libraryID, asset.u) else { failed = true; return }
-                if state == "ready" { break }
-                if state == "error" { failed = true; return }
+                guard let status = try? await api.videoStatus(libraryID, asset.u, original: original) else {
+                    failed = true; return
+                }
+                if status.state == "ready" {
+                    if status.copy == true { shared.copies.insert(asset.id) } else { shared.copies.remove(asset.id) }
+                    break
+                }
+                if status.state == "error" { failed = true; return }
+                preparing = true
                 try? await Task.sleep(for: .seconds(2))
             }
         }
         guard !Task.isCancelled else { return }
-        player = AVPlayer(playerItem: AVPlayerItem(asset: Self.remoteAsset(api.videoURL(libraryID, asset.u), api.cookie)))
+        playingOriginal = original
+        let url = api.videoURL(libraryID, asset.u, original: original)
+        player = AVPlayer(playerItem: AVPlayerItem(asset: Self.remoteAsset(url, api.cookie)))
     }
 
     static func remoteAsset(_ url: URL, _ cookie: HTTPCookie?) -> AVURLAsset {

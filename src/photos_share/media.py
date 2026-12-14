@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+import logging
+import os
+import shutil
 import subprocess
+import sys
 import threading
 from collections import defaultdict
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 
 from .library import Asset, Library
+
+log = logging.getLogger("photos_share")
 
 THUMB_PX = 640
 FULL_PX = 2048
@@ -118,22 +124,113 @@ def video_source(lib: Library, asset: Asset) -> Path | None:
     return lib.abs(asset.edited) or lib.abs(asset.original)
 
 
-class VideoConverter:
-    """Converts videos to 1080p H.264 with macOS's avconvert, one at a time."""
+# ---- small video copies ------------------------------------------------------------------
+#
+# iPhone videos are mostly 4K HEVC at around 50 Mbit/s: more than a home connection can send
+# away from home, and Chrome and Firefox off Apple devices can't play HEVC. So a viewer away
+# from home (or one that can't play HEVC) gets a 1080p H.264 copy at about 5 Mbit/s, made
+# when the video is first played. Viewers on the Mac's own network get the original.
 
-    def __init__(self):
-        self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="avconvert")
+COPY_ABOVE_MBPS = 10                 # away from home, videos above this get the small copy
+COPY_UNKNOWN_LENGTH_BYTES = 30e6     # ...or, with no length recorded, files above this size
+VIDEO_TOOL = "photos-share-video"    # mac/Sources/VideoCopy: hardware H.264 at a set bitrate
+HEVC = {"hvc1", "hev1"}
+
+
+def _copy_path(lib: Library, asset: Asset) -> Path:
+    return lib.cache_dir / "video" / f"{asset.uuid}.small.mp4"
+
+
+def video_tool() -> str | None:
+    """The copy maker: PS_VIDEO_TOOL, the one inside the Mac app, or a `swift build` of mac/."""
+    env = os.environ.get("PS_VIDEO_TOOL")
+    if env:
+        return env if os.access(env, os.X_OK) else None
+    exe = Path(sys.executable).resolve()      # …/Contents/Resources/python/bin/python3.x
+    candidates = [exe.parents[3] / "MacOS" / VIDEO_TOOL] if len(exe.parents) > 3 else []
+    mac = Path(__file__).resolve().parents[2] / "mac" / ".build"
+    candidates += [mac / "release" / VIDEO_TOOL, mac / "debug" / VIDEO_TOOL]
+    found = next((str(c) for c in candidates if os.access(c, os.X_OK)), None)
+    return found or shutil.which(VIDEO_TOOL)
+
+
+def video_mbps(asset: Asset, src: Path) -> float | None:
+    """The file's average bitrate, from its size and the length Photos recorded."""
+    duration = (asset.exif or {}).get("duration")
+    try:
+        size = src.stat().st_size
+    except OSError:
+        return None
+    if not duration or duration <= 0:
+        return None
+    return size * 8 / duration / 1e6
+
+
+def needs_copy(asset: Asset, src: Path, near: bool, hevc_ok: bool) -> bool:
+    """Whether this viewer should get the small copy instead of the original."""
+    if not hevc_ok and (asset.exif or {}).get("codec") in HEVC:
+        return True
+    if near:
+        return False
+    rate = video_mbps(asset, src)
+    if rate is None:
+        try:
+            return src.stat().st_size > COPY_UNKNOWN_LENGTH_BYTES
+        except OSError:
+            return False
+    return rate > COPY_ABOVE_MBPS
+
+
+def trim_copies(limit_bytes: float, root: Path | None = None) -> None:
+    """Keep the copies of every library within the limit, removing the least recently
+    watched first. Older full-size conversions ({uuid}.mp4, from avconvert) go too."""
+    from .library import CACHE_ROOT
+    files = []
+    for f in (root or CACHE_ROOT).glob("*/video/*.mp4"):
+        if not f.name.endswith(".small.mp4"):
+            if ".tmp" not in f.name:
+                f.unlink(missing_ok=True)
+            continue
+        try:
+            st = f.stat()
+        except OSError:
+            continue
+        files.append((st.st_mtime, st.st_size, f))
+    total = sum(size for _, size, _ in files)
+    for _, size, f in sorted(files):
+        if total <= limit_bytes:
+            break
+        f.unlink(missing_ok=True)
+        total -= size
+
+
+class VideoConverter:
+    """Makes the small copies, one at a time, and keeps them within a size limit."""
+
+    def __init__(self, limit_gb: float = 20, tool: str | None = None):
+        self.limit = limit_gb * 1e9
+        self.tool = tool if tool is not None else video_tool()
+        self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="video-copy")
         self._jobs: dict[Path, Future] = {}
         self._lock = threading.Lock()
+        if self.tool is None:
+            log.warning("No %s tool found: videos are sent as they are.", VIDEO_TOOL)
 
     def status(self, lib: Library, asset: Asset) -> tuple[str, Path | None]:
-        """Returns ("ready", path) | ("preparing", None) | ("error", None)."""
-        out = lib.cache_dir / "video" / f"{asset.uuid}.mp4"
-        if out.exists():
-            return "ready", out
+        """("ready", copy) | ("preparing", None) | ("error", None), or ("ready", original)
+        when copies can't be made here."""
         src = video_source(lib, asset)
         if src is None:
             return "error", None
+        if self.tool is None:
+            return "ready", src
+        out = _copy_path(lib, asset)
+        if out.exists():
+            try:
+                os.utime(out)       # recently watched: kept longest
+            except OSError:
+                pass
+            return "ready", out
         with self._lock:
             job = self._jobs.get(out)
             if job is None:  # a failed job stays failed until restart; no retry loop
@@ -143,10 +240,13 @@ class VideoConverter:
             return ("ready", out) if out.exists() else ("error", None)
         return "preparing", None
 
-    @staticmethod
-    def _convert(src: Path, out: Path) -> None:
+    def _convert(self, src: Path, out: Path) -> None:
         out.parent.mkdir(parents=True, exist_ok=True)
-        tmp = out.with_suffix(".tmp.mp4")
-        subprocess.run(["avconvert", "-s", str(src), "-p", "Preset1920x1080",
-                        "-o", str(tmp), "--replace"], capture_output=True, check=True)
+        tmp = out.with_name(out.name.replace(".small.mp4", ".tmp.mp4"))
+        r = subprocess.run([self.tool, str(src), str(tmp)], capture_output=True, text=True)
+        if r.returncode != 0 or not tmp.exists():
+            tmp.unlink(missing_ok=True)
+            log.warning("Couldn't make a small copy of %s: %s", src.name, r.stderr.strip())
+            raise RuntimeError(r.stderr.strip() or "conversion failed")
         tmp.replace(out)
+        trim_copies(self.limit)

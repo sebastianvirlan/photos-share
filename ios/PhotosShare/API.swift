@@ -303,9 +303,14 @@ struct API: Sendable {
         }
     }
 
-    func videoReady(_ lib: String, _ uuid: String) async throws -> String {
-        struct S: Decodable { let state: String }
-        return try await get("/video-status/\(lib)/\(uuid)", as: S.self).state
+    struct VideoStatus: Decodable {
+        let state: String
+        /// The Mac sends a smaller copy (older Macs don't say).
+        let copy: Bool?
+    }
+
+    func videoStatus(_ lib: String, _ uuid: String, original: Bool = false) async throws -> VideoStatus {
+        try await get("/video-status/\(lib)/\(uuid)\(original ? "?original=1" : "")")
     }
 
     /// The Info panel's details for one photo (older servers don't have this: 404).
@@ -315,6 +320,8 @@ struct API: Sendable {
 
     func thumbURL(_ lib: String, _ uuid: String) -> URL { url("/thumb/\(lib)/\(uuid)") }
     func photoURL(_ lib: String, _ uuid: String) -> URL { url("/photo/\(lib)/\(uuid)") }
-    func videoURL(_ lib: String, _ uuid: String) -> URL { url("/video/\(lib)/\(uuid)") }
+    func videoURL(_ lib: String, _ uuid: String, original: Bool = false) -> URL {
+        url("/video/\(lib)/\(uuid)\(original ? "?original=1" : "")")
+    }
     func liveURL(_ lib: String, _ uuid: String) -> URL { url("/live/\(lib)/\(uuid)") }
 }

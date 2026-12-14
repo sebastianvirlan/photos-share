@@ -66,7 +66,10 @@ struct ShareView: View {
                 }
                 Toggle("Show screenshots", isOn: $model.screenshots)
                 Toggle("Allow downloads (with edits, or the original)", isOn: $model.downloads)
-                Toggle("Convert videos for any browser", isOn: $model.convertVideo)
+                Toggle(isOn: $model.convertVideo) {
+                    Text("Smaller copies of large videos away from home")
+                    Text("Made when first played, and kept within 20 GB. On this Mac’s network, videos play as they are.")
+                }
                 Toggle("Keep this Mac awake while sharing", isOn: $model.keepAwake)
             }
             .disabled(model.isActive)

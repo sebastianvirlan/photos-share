@@ -1,16 +1,19 @@
 from __future__ import annotations
 
 import asyncio
+import gzip
+import json
 from pathlib import Path
 from urllib.parse import parse_qs
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 import logging
 
 from . import media
+from .nearby import is_near
 from .auth import COOKIE, COOKIE_DAYS, SECURE_COOKIE, Auth, login_page
 from .library import Asset, Collection, Library
 
@@ -33,11 +36,25 @@ def _missing(what: str, asset: Asset, rel: str | None) -> HTMLResponse:
 IMG_CACHE = {"Cache-Control": "private, max-age=604800"}
 
 
+def viewer_is_near(request: Request) -> bool:
+    """On the Mac's own network? (See nearby.py.) A request that came through a proxy
+    without saying from where counts as away."""
+    host = request.client.host if request.client else None
+    proxied = "x-forwarded-host" in request.headers or \
+        request.headers.get("host", "").split(":")[0].endswith(".ts.net")
+    if proxied and host in ("127.0.0.1", "::1"):
+        return False
+    return is_near(host)
+
+
 def create_app(col: Collection, video_mode: str, downloads: bool = False,
-               auth: Auth | None = None, inbox=None) -> FastAPI:
-    """`inbox`: an Inbox to receive photos from the iPhone app (private link only), or None."""
+               auth: Auth | None = None, inbox=None, video_cache_gb: float = 20) -> FastAPI:
+    """`inbox`: an Inbox to receive photos from the iPhone app (private link only), or None.
+    `video_mode`: "original" sends videos as they are; "convert" sends a small copy to viewers
+    away from home or that can't play HEVC (media.needs_copy)."""
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-    converter = media.VideoConverter() if video_mode == "convert" else None
+    converter = media.VideoConverter(video_cache_gb) if video_mode == "convert" else None
+    listings: dict[str, tuple[int, bytes, bytes]] = {}   # library id → (rev, json, gzipped)
 
     def lookup(lib_id: str, uuid: str) -> tuple[Library, Asset]:
         lib = col.get(lib_id)
@@ -199,7 +216,7 @@ def create_app(col: Collection, video_mode: str, downloads: bool = False,
         return out
 
     @app.get("/api/libraries/{lib_id}")
-    def library(lib_id: str):
+    def library(lib_id: str, request: Request):
         lib = col.get(lib_id)
         if lib is None:
             raise HTTPException(404)
@@ -211,13 +228,22 @@ def create_app(col: Collection, video_mode: str, downloads: bool = False,
             return JSONResponse({"state": lib.state, "error": lib.error, "name": lib.name},
                                 status_code=code)
         media.prepare_thumbnails(lib)   # once per version: later visits load instantly
-        return {
-            "id": lib.id, "name": lib.name, "state": "ready", "rev": lib.rev,
-            "available": lib.available, "downloads": downloads,
-            "assets": [_asset_json(a) for a in lib.assets],
-            "albums": [_album_json(lib, al) for al in lib.albums],
-            "people": _people_json(lib),
-        }
+        # Made once per version of the library (thousands of photos: about 3 MB, 0.7 MB
+        # compressed), and sent compressed to everything that accepts it (browsers, iPhone).
+        cached = listings.get(lib.id)
+        if cached is None or cached[0] != lib.rev:
+            body = json.dumps({
+                "id": lib.id, "name": lib.name, "state": "ready", "rev": lib.rev,
+                "available": lib.available, "downloads": downloads,
+                "assets": [_asset_json(a) for a in lib.assets],
+                "albums": [_album_json(lib, al) for al in lib.albums],
+                "people": _people_json(lib),
+            }, separators=(",", ":")).encode()
+            cached = listings[lib.id] = (lib.rev, body, gzip.compress(body, 6))
+        if "gzip" in request.headers.get("accept-encoding", ""):
+            return Response(cached[2], media_type="application/json",
+                            headers={"Content-Encoding": "gzip", "Vary": "Accept-Encoding"})
+        return Response(cached[1], media_type="application/json", headers={"Vary": "Accept-Encoding"})
 
     @app.get("/api/libraries/{lib_id}/info/{uuid}")
     def photo_info(lib_id: str, uuid: str):
@@ -249,26 +275,35 @@ def create_app(col: Collection, video_mode: str, downloads: bool = False,
             raise HTTPException(404)
         return FileResponse(path, media_type="image/jpeg", headers=IMG_CACHE)
 
+    def pick_video(lib: Library, asset: Asset, request: Request) -> tuple[str, Path | None, bool]:
+        """(state, file, is the small copy). The query can say the viewer can't play HEVC
+        (hevc=0) or wants the original whatever the connection (original=1)."""
+        src = media.video_source(lib, asset)
+        if src is None:
+            return "error", None, False
+        q = request.query_params
+        if converter is None or q.get("original") == "1" or not media.needs_copy(
+                asset, src, viewer_is_near(request), q.get("hevc") != "0"):
+            return "ready", src, False
+        state, path = converter.status(lib, asset)
+        return state, path, path is not None and path != src
+
     @app.get("/video-status/{lib_id}/{uuid}")
-    def video_status(lib_id: str, uuid: str):
+    def video_status(lib_id: str, uuid: str, request: Request):
         lib, asset = lookup(lib_id, uuid)
         if not asset.is_movie:
             raise HTTPException(404)
-        if converter is None:
-            return {"state": "ready" if media.video_source(lib, asset) else "error"}
-        return {"state": converter.status(lib, asset)[0]}
+        state, _, copy = pick_video(lib, asset, request)
+        return {"state": state, "copy": copy}
 
     @app.get("/video/{lib_id}/{uuid}")
-    def video(lib_id: str, uuid: str):
+    def video(lib_id: str, uuid: str, request: Request):
         lib, asset = lookup(lib_id, uuid)
         if not asset.is_movie:
             raise HTTPException(404)
-        if converter is None:
-            path = media.video_source(lib, asset)
-        else:
-            state, path = converter.status(lib, asset)
-            if state == "preparing":
-                return JSONResponse({"state": state}, status_code=202)
+        state, path, _ = pick_video(lib, asset, request)
+        if state == "preparing":
+            return JSONResponse({"state": state}, status_code=202)
         if path is None:
             raise HTTPException(404)
         # Served as video/mp4 even for .mov: Safari and Chrome then play HEVC/H.264 alike.

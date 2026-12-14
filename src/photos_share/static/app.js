@@ -454,7 +454,9 @@ function tile(a) {
 
 const viewer = $("#viewer"), stage = $("#v-stage"), liveBtn = $("#v-live");
 const prevBtn = $("#v-prev"), nextBtn = $("#v-next"), dl = $("#v-download");
-const dlOrig = $("#v-download-orig");
+const dlOrig = $("#v-download-orig"), playOrig = $("#v-play-orig");
+// Browsers that can't play HEVC (Chrome and Firefox off Apple devices) get a converted copy.
+const hevcOk = !!document.createElement("video").canPlayType?.('video/mp4; codecs="hvc1.1.6.L93.B0"');
 
 function openViewer(uuid) {
   const i = scope.pos.get(uuid);
@@ -471,6 +473,7 @@ function openViewer(uuid) {
   nextBtn.disabled = i === scope.list.length - 1;
   liveBtn.hidden = !a.l;
   liveBtn.classList.remove("on");
+  playOrig.hidden = true;
   // ↓ gives the photo as shown (with its edits); edited ones also offer the original.
   dl.hidden = !lib.downloads || !!a.nf;
   dl.href = `/download/${lib.id}/${a.u}`;
@@ -496,15 +499,20 @@ function openViewer(uuid) {
   }
 }
 
-async function showVideo(a, poster) {
+// Away from the Mac's network the share may send a smaller copy of a large video (the Mac
+// makes it when first played); "Play original" asks for the original file instead.
+async function showVideo(a, poster, original = false) {
   stage.replaceChildren(h("img", { src: poster, alt: "" }));
+  const q = original ? "?original=1" : hevcOk ? "" : "?hevc=0";
   for (let shown = false; viewing === a.u; ) {
-    let state = "error";
-    try { ({ state } = await (await api(`/video-status/${lib.id}/${a.u}`)).json()); } catch {}
+    let state = "error", copy = false;
+    try { ({ state, copy } = await (await api(`/video-status/${lib.id}/${a.u}${q}`)).json()); } catch {}
     if (viewing !== a.u) return;
     if (state === "ready") {
-      stage.replaceChildren(h("video", { src: `/video/${lib.id}/${a.u}`, poster, controls: true,
+      stage.replaceChildren(h("video", { src: `/video/${lib.id}/${a.u}${q}`, poster, controls: true,
         autoplay: true, playsinline: true }));
+      playOrig.hidden = !copy;
+      playOrig.onclick = () => { playOrig.hidden = true; showVideo(a, poster, true); };
       return;
     }
     if (state === "error") {

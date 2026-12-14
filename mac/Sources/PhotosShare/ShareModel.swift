@@ -36,7 +36,9 @@ final class ShareModel {
     var screenshots: Bool { didSet { defaults.set(screenshots, forKey: "screenshots") } }
     var hidden: Bool { didSet { defaults.set(hidden, forKey: "hidden") } }
     var downloads: Bool { didSet { defaults.set(downloads, forKey: "downloads") } }
-    var convertVideo: Bool { didSet { defaults.set(convertVideo, forKey: "convertVideo") } }
+    /// Away from home, large videos (and HEVC for browsers that can't play it) are sent as a
+    /// smaller copy made when first played. On by default.
+    var convertVideo: Bool { didSet { defaults.set(convertVideo, forKey: "smallVideoCopies") } }
     var requirePassword: Bool { didSet { defaults.set(requirePassword, forKey: "requirePassword") } }
     var keepAwake: Bool { didSet { defaults.set(keepAwake, forKey: "keepAwake") } }
     var port: Int { didSet { defaults.set(port, forKey: "port") } }
@@ -63,7 +65,7 @@ final class ShareModel {
         screenshots = defaults.bool(forKey: "screenshots")
         hidden = defaults.bool(forKey: "hidden")
         downloads = defaults.bool(forKey: "downloads")
-        convertVideo = defaults.bool(forKey: "convertVideo")
+        convertVideo = defaults.object(forKey: "smallVideoCopies") as? Bool ?? true
         requirePassword = defaults.bool(forKey: "requirePassword")
         keepAwake = defaults.object(forKey: "keepAwake") as? Bool ?? true
         port = defaults.object(forKey: "port") as? Int ?? 8080

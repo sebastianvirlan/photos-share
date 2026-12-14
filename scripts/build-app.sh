@@ -56,9 +56,11 @@ PYV="$("$REPO/.venv/bin/python" -c 'import sys; print(f"python{sys.version_info[
 
 echo "Building the Swift app…"
 swift build -c release --package-path "$REPO/mac" >/dev/null
-BIN="$(swift build -c release --package-path "$REPO/mac" --show-bin-path)/PhotosShare"
+BINDIR="$(swift build -c release --package-path "$REPO/mac" --show-bin-path)"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN" "$APP/Contents/MacOS/PhotosShare"
+cp "$BINDIR/PhotosShare" "$APP/Contents/MacOS/PhotosShare"
+# Makes the smaller video copies (found by the share next to the app's own binary).
+cp "$BINDIR/photos-share-video" "$APP/Contents/MacOS/photos-share-video"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -127,6 +129,8 @@ find "$PY" -type f \( -name "*.so" -o -name "*.dylib" -o -perm -u+x \) | while I
     codesign --verify --strict "$f"
   fi
 done
+# shellcheck disable=SC2086
+codesign $OPTS "$APP/Contents/MacOS/photos-share-video" 2>&1 | { grep -v 'replacing existing signature' >&2 || true; }
 # shellcheck disable=SC2086
 codesign $OPTS --entitlements "$REPO/mac/App.entitlements" "$APP" 2>&1 | { grep -v 'replacing existing signature' >&2 || true; }
 codesign --verify --strict "$APP"

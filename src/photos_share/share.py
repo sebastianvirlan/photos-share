@@ -33,7 +33,8 @@ class ShareConfig:
     only: list[str] = field(default_factory=list)
     screenshots: bool = False
     hidden: bool = False        # include Photos' Hidden album (shown separately)
-    video: str = "original"     # original | convert
+    video: str = "original"     # original | convert (small copies away from home)
+    video_cache_gb: float = 20  # space for those copies
     downloads: bool = False
     password: str | None = None
     mode: str = "local"         # local | tailscale | funnel
@@ -103,7 +104,8 @@ class Share:
         if self.cfg.mode in ("tailscale", "local"):
             from .inbox import Inbox
             inbox = Inbox()
-        app = create_app(self.collection, self.cfg.video, self.cfg.downloads, self.auth, inbox)
+        app = create_app(self.collection, self.cfg.video, self.cfg.downloads, self.auth, inbox,
+                         self.cfg.video_cache_gb)
         return uvicorn.Server(uvicorn.Config(app, host=self.host, port=self.cfg.port,
                                              log_level="warning"))
 
