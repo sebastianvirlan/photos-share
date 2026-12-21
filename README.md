@@ -257,6 +257,11 @@ needed. Everything runs on macOS, since it uses `sips`, `caffeinate` and JavaScr
 - **Frontend:** `app.js` runs under JavaScriptCore with a tiny DOM stand-in
   (`tests/frontend/`), covering routing, views, filters and the viewer.
 
+## Support
+
+photos-share is free. If it saved you some time, you can
+[buy me a coffee on Ko-fi](https://ko-fi.com/sebastianvirlan).
+
 ## Credits
 
 Photos in the screenshots are by Unsplash photographers, used under the
