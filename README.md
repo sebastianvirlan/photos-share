@@ -1,16 +1,63 @@
 # photos-share
 
-Share macOS Photos libraries (e.g. on an external drive) as a Photos-style web page served
-from your Mac. Read-only, no uploads, no copies. The library is the source of truth.
+Browse and tidy up your macOS Photos libraries, including old ones on an external drive,
+without opening them one by one in Photos.
+
+- **Share them** as a Photos-style website served from your Mac, or browse them in the
+  iPhone app. Your Mac stays the source of truth: nothing is uploaded to a cloud service.
+- **Merge them:** copy photos from one library into another (keeping edits editable when
+  the destination is your System Photo Library), then remove from the source only what has
+  verifiably arrived.
+- **Tidy them:** find duplicates within a library, and pictures kept in more than one.
+
+![The Import tool copying photos between two libraries](docs/screenshots/mac-importer.jpg)
+
+<p>
+<img src="docs/screenshots/web-years.jpg" width="49%" alt="Years view on the website">
+<img src="docs/screenshots/web-viewer.jpg" width="49%" alt="A photo open on the website">
+</p>
+<p>
+<img src="docs/screenshots/ios-grid.jpg" width="32%" alt="All Photos in the iPhone app">
+<img src="docs/screenshots/ios-years.jpg" width="32%" alt="Years in the iPhone app">
+<img src="docs/screenshots/ios-albums.jpg" width="32%" alt="Albums in the iPhone app">
+</p>
+
+Photos in the screenshots are from [Unsplash](https://unsplash.com) (see
+[Credits](#credits)); the libraries are made up.
+
+## Requirements
+
+- A Mac with Apple silicon, macOS 14 or later. Libraries from any Photos version can be
+  read, back to Photos 1.x (OS X 10.10).
+- To share beyond your Mac: [Tailscale](https://tailscale.com) (free for personal use).
+  Viewers either install it too, or use a public Funnel link with a password.
+- The iPhone app needs iOS 26.
+
+macOS asks for these permissions the first time they're needed. All are under System
+Settings → Privacy & Security:
+- **Photos:** to import into, and delete from, your System Photo Library.
+- **Automation → Photos:** to open a library in Photos and make albums.
+- **Full Disk Access:** only if macOS blocks reading a library; the app says when.
+
+The tools never change a library's database directly. Changes go through Photos itself:
+PhotoKit for the System Photo Library, and Photos' import or AppleScript for the others.
+Anything deleted from the System Photo Library goes to Recently Deleted. From other
+libraries, photos are put in an album for you to delete in Photos.
+
+## Install
+
+There's no signed download yet, so build it from source:
+
+```sh
+git clone https://github.com/sebastianvirlan/photos-share.git
+cd photos-share
+scripts/build-app.sh          # builds Photos Share.app in /Applications and shows it in Finder
+```
 
 ## Mac app
 
 A native SwiftUI app (in `mac/`). It carries its own Python with the tools inside, so once
-built it runs on any Apple silicon Mac (macOS 14 or later) with nothing else installed.
-
-```sh
-scripts/build-app.sh          # builds Photos Share.app in /Applications and shows it in Finder
-```
+built it runs on any Apple silicon Mac with nothing else installed.
 
 Building needs `uv` (`brew install uv`) and Swift (`xcode-select --install`). Xcode isn't
 needed. To update, `git pull` and run the script again.
@@ -25,13 +72,19 @@ scripts/build-app.sh --sign "Developer ID Application: NAME (TEAMID)" --notarize
 Without `--sign` the app gets an ad-hoc signature: fine on the Mac that built it, but a copy
 downloaded elsewhere is blocked by Gatekeeper.
 
-One window, with the tools in a sidebar (⌘1–⌘4). Each tool keeps running when you switch
+One window, with the tools in a sidebar (⌘1–⌘7). Each tool keeps running when you switch
 to another, so an import, a comparison and a duplicate scan can go at the same time; the
 sidebar shows what each is doing. Closing the window keeps the app (and sharing) running;
-click its Dock icon to bring it back. Quitting while something runs asks first.
-- **Sharing:** choose a library or folder and who can see it (this Mac, Tailscale, or a
-  public link with a password). Then set the options: hidden photos, screenshots,
-  downloads, video conversion and keep-awake. The viewer password is kept in your Keychain.
+click its Dock icon, or the menu bar icon, to bring it back. Quitting while something runs
+asks first.
+- **iPhone:** import from an iPhone connected by cable into a library you choose. Photos
+  already in the library are marked. After importing, it can remove from the iPhone the
+  photos verified to be in the library: each is copied off the iPhone and compared first,
+  and photos edited on the iPhone stay there. Photos can also come from the iPhone app
+  without a cable (see [iPhone app](#iphone-app)).
+- **Overview:** when you're merging several libraries into one, shows how far each has
+  come: how many of its photos are verified in the destination. Each one links to Import
+  (for what's missing) or Clean Up (to remove what's safely there).
 - **Import:** a faster alternative to Photos' own import screen.
   - Pick the two libraries and see the source as a grid. Photos already in the destination
     are left out.
@@ -56,6 +109,10 @@ click its Dock icon to bring it back. Quitting while something runs asks first.
     why, instead of failing the rest. Progress is saved after every batch, so an import cut
     short by a quit or crash shows **Finish It** next time, to check its photos and copy
     their titles, captions and keywords.
+- **Clean Up:** pick the two libraries, see the three groups as thumbnails,
+  compare any photo side by side, then **Move to Trash**, **Delete N Photos** (when the source
+  is the System Photo Library) or **Mark in Photos**. Every action re-checks both libraries
+  first.
 - **Find Duplicates:** pick one library and scan it. Exact copies (the same file more than
   once) and look-alikes (the same picture saved again: resized, recompressed, re-exported,
   sent through a messaging app) are shown in groups, with a suggested copy to keep (biggest,
@@ -64,15 +121,43 @@ click its Dock icon to bring it back. Quitting while something runs asks first.
   first gets the others' favourite, albums, keywords, title, caption and place, then the
   copies are deleted (System Photo Library: to Recently Deleted) or put in the album
   “Duplicates to delete”. Previews are hashed once and remembered, so later scans are quick.
-- **Clean Up:** pick the two libraries, see the three groups as thumbnails,
-  compare any photo side by side, then **Move to Trash**, **Delete N Photos** (when the source
-  is the System Photo Library) or **Mark in Photos**. Every action re-checks both libraries
-  first.
+- **Across Libraries:** add several libraries (or the folder that holds them) and see which
+  pictures are in more than one. Pick the library each one stays in, and the other copies
+  are removed. Every library is read again first, and a copy is only removed if the kept
+  one is still there and checks out.
+- **Sharing:** choose libraries or folders and who can see them (this Mac, Tailscale, or a
+  public link with a password). Then set the options: hidden photos, screenshots,
+  downloads, smaller video copies, and keep-awake. The viewer password is kept in your
+  Keychain. The app can open at login, start sharing when it opens (waiting for the
+  library's drive to connect), and show sharing in the menu bar.
+
+![Clean Up comparing two libraries](docs/screenshots/mac-cleanup.jpg)
+
+![Find Duplicates grouping copies in one library](docs/screenshots/mac-duplicates.jpg)
 
 To try Python changes without rebuilding, start the app's binary with `PS_REPO` set to the
 checkout: it then runs the tools from there through uv, as does a bare `swift build` binary.
 
 Layout check without clicking around: `$(swift build --package-path mac --show-bin-path)/PhotosShare --snapshot /tmp/shots` renders the Clean Up window to PNGs with sample data.
+
+## iPhone app
+
+A native iOS 26 app (in `ios/`) for browsing a share. Enter the link shown on the Mac under
+Sharing (and the password, if there is one). Then browse each library by Years, Months
+and All Photos, with Albums, People, Places, On This Day, Favourites and filters. Live Photos
+play, videos stream, and photos can be saved to the iPhone's own library.
+
+**Send to Mac:** while the Mac shares on the private (Tailscale) link, select photos on the
+iPhone and send them to the Mac, which adds them to the library chosen in its iPhone tool
+as they arrive, whenever the Mac app is open. **Send and Remove** deletes each photo from the
+iPhone only once the Mac confirms it's in the library.
+
+It isn't on the App Store. Build it with Xcode (`ios/PhotosShare.xcodeproj`), or as an
+.ipa for your devices or TestFlight:
+
+```sh
+scripts/build-ipa.sh --team ABCDE12345 [--method release-testing|app-store-connect|debugging]
+```
 
 ## Command line
 
@@ -95,6 +180,9 @@ uv run photos-share "/Volumes/MyDrive/Photolibraries" --tailscale
 | `--refresh SECONDS` | How often to check for photos added in Photos (default 60; `0` = off) |
 | `--no-keep-awake` | Let the Mac sleep while sharing (kept awake by default) |
 | `--host`, `--port` | Bind address (default `127.0.0.1`) and port (default `8080`) |
+
+The other tools (`photos-import`, `photos-dedupe`, `photos-duplicates`, `photos-across`,
+`photos-iphone`) also run on their own; `--help` lists their options.
 
 Recently Deleted photos are never shared. Hidden photos are shared only with `--hidden`, and then only under a separate **Hidden** entry, as in Photos.
 
@@ -150,6 +238,10 @@ uv run photos-import "Source.photoslibrary" "Dest.photoslibrary" --plan     # wh
 uv run photos-import "Source.photoslibrary" "Dest.photoslibrary" --uuids-file ids.txt --edited skip
 ```
 
+`--edited` is `skip` (the default), `flatten` (as they look now) or `both`. `--edits-again`
+also imports, as a copy, photos the destination has only without the edit made in the
+source.
+
 ## Tests
 
 ```sh
@@ -164,6 +256,11 @@ needed. Everything runs on macOS, since it uses `sips`, `caffeinate` and JavaScr
 - **Sharing:** start/stop, port conflicts, keep-awake, and the Tailscale/Funnel safety checks.
 - **Frontend:** `app.js` runs under JavaScriptCore with a tiny DOM stand-in
   (`tests/frontend/`), covering routing, views, filters and the viewer.
+
+## Credits
+
+Photos in the screenshots are by Unsplash photographers, used under the
+[Unsplash License](https://unsplash.com/license) via [Lorem Picsum](https://picsum.photos).
 
 ## License
 

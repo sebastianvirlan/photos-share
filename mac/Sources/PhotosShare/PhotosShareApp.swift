@@ -157,6 +157,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 enum WindowSnapshot {
     static func run(into dir: String) async {
         try? await Task.sleep(for: .seconds(2))
+        if let thumbs = ProcessInfo.processInfo.environment["PS_WINDOW_THUMBS"] {
+            return await ReadmeSnapshot.run(into: dir, thumbs: thumbs)
+        }
         // Clean Up with sample results, so its action bar shows (nothing is saved).
         CleanupModel.shared.showForSnapshot(Snapshot.sample,
                                             source: URL(fileURLWithPath: "/Volumes/HDD/iPhone 13 Backup.photoslibrary"),
