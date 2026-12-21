@@ -48,7 +48,22 @@ libraries, photos are put in an album for you to delete in Photos.
 
 ## Install
 
-There's no signed download yet, so build it from source:
+Download `Photos-Share-<version>.dmg` from the
+[latest release](https://github.com/sebastianvirlan/photos-share/releases/latest), open it and
+drag **Photos Share** to Applications.
+
+The app isn't notarized by Apple yet, so macOS blocks it the first time. Open it once, then
+go to System Settings → Privacy & Security, scroll down to “Photos Share was blocked…” and
+click **Open Anyway**. Or, in Terminal:
+
+```sh
+xattr -dr com.apple.quarantine "/Applications/Photos Share.app"
+```
+
+Until it's signed with a Developer ID, each update also asks again for the permissions
+above.
+
+Or build it from source:
 
 ```sh
 git clone https://github.com/sebastianvirlan/photos-share.git
@@ -68,8 +83,10 @@ For other Macs, sign it with a Developer ID, have Apple notarize it, and zip it 
 Apple Developer account; the profile is made once with `xcrun notarytool store-credentials`):
 
 ```sh
-scripts/build-app.sh --sign "Developer ID Application: NAME (TEAMID)" --notarize PROFILE --zip
+scripts/build-app.sh --sign "Developer ID Application: NAME (TEAMID)" --notarize PROFILE --dmg
 ```
+
+`--dmg` (or `--zip`) puts a disk image (or zip) for a release in `dist/`.
 
 Without `--sign` the app gets an ad-hoc signature: fine on the Mac that built it, but a copy
 downloaded elsewhere is blocked by Gatekeeper.

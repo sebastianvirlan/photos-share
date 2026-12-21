@@ -3,7 +3,7 @@
 # tools inside, so it runs on any Apple silicon Mac with nothing else installed.
 #
 #   scripts/build-app.sh [destination folder]
-#   scripts/build-app.sh --sign "Developer ID Application: NAME (TEAMID)" --notarize PROFILE --zip
+#   scripts/build-app.sh --sign "Developer ID Application: NAME (TEAMID)" --notarize PROFILE --dmg
 #
 # destination  Default: /Applications if writable (it is for admin users), else ~/Applications.
 # --sign ID    Sign with this Developer ID (and the hardened runtime), for other Macs to open it.
@@ -11,17 +11,20 @@
 # --notarize P Send it to Apple's notary service and staple the ticket. P is a keychain profile
 #              made once with `xcrun notarytool store-credentials P`. Needs --sign.
 # --zip        Also put a zip of the app in dist/, ready to attach to a release.
+# --dmg        Also put a disk image in dist/ (the app and a link to Applications), signed and
+#              notarized too when --sign and --notarize are given.
 #
 # Building needs uv (`brew install uv`) and Swift (`xcode-select --install`); running doesn't.
 set -eu
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-SIGN="-"; NOTARIZE=""; ZIP=""; DEST=""
+SIGN="-"; NOTARIZE=""; ZIP=""; DMG=""; DEST=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --sign) SIGN="$2"; shift 2 ;;
     --notarize) NOTARIZE="$2"; shift 2 ;;
     --zip) ZIP=1; shift ;;
-    -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
+    --dmg) DMG=1; shift ;;
+    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
     -*) echo "Unknown option: $1 (see --help)" >&2; exit 2 ;;
     *) DEST="$1"; shift ;;
   esac
@@ -151,6 +154,23 @@ if [ -n "$ZIP" ]; then
   rm -f "$OUT"
   ditto -c -k --keepParent "$DEST/Photos Share.app" "$OUT"
   echo "Zipped: $OUT"
+fi
+if [ -n "$DMG" ]; then
+  mkdir -p "$REPO/dist" "$WORK/dmg"
+  OUT="$REPO/dist/Photos-Share-$VERSION.dmg"
+  rm -f "$OUT"
+  ditto "$DEST/Photos Share.app" "$WORK/dmg/Photos Share.app"
+  ln -s /Applications "$WORK/dmg/Applications"
+  hdiutil create -quiet -volname "Photos Share $VERSION" -srcfolder "$WORK/dmg" -fs HFS+ -format ULFO "$OUT"
+  if [ "$SIGN" != "-" ]; then
+    codesign --sign "$SIGN" --timestamp "$OUT"
+  fi
+  if [ -n "$NOTARIZE" ]; then
+    echo "Notarizing the disk image…"
+    xcrun notarytool submit "$OUT" --keychain-profile "$NOTARIZE" --wait
+    xcrun stapler staple "$OUT"
+  fi
+  echo "Disk image: $OUT ($(du -h "$OUT" | cut -f1))"
 fi
 echo "Open it from Applications; it shows one window with the tools in a sidebar."
 [ -z "${NO_REVEAL:-}" ] && open -R "$DEST/Photos Share.app" 2>/dev/null || true   # show it in Finder
