@@ -24,6 +24,9 @@ struct PhotosShareApp: App {
                      cleanup: cleanup, duplicates: duplicates, across: across)
         }
         .commands {
+            CommandGroup(after: .appInfo) {
+                Link("Buy Me a Coffee on Ko-fi…", destination: URL(string: "https://ko-fi.com/sebastianvirlan")!)
+            }
             CommandMenu("Tools") {
                 ForEach(Array(Tool.allCases.enumerated()), id: \.element) { i, tool in
                     Button(tool.title) { nav.tool = tool }
