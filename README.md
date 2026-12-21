@@ -1,5 +1,7 @@
 # photos-share
 
+[![Buy Me a Coffee on Ko-fi](https://img.shields.io/badge/Ko--fi-Buy%20me%20a%20coffee-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/sebastianvirlan)
+
 Browse and tidy up your macOS Photos libraries, including old ones on an external drive,
 without opening them one by one in Photos.
 
